@@ -10,19 +10,18 @@
  *
  * Features:
  *   - 1:1 Devanagari digit normalization (preserves exact string indices)
+ *   - On-device Shannon entropy detector for unknown/custom secrets
  *   - Luhn checksum validation for payment cards (runs before 12-digit IDs)
  *   - Verhoeff checksum + context check for Indian Aadhaar numbers
  *   - Value-only masking for passwords, passcodes, and URL credentials
  *   - Context-aware detection for DOB, Voter ID, Passport, IFSC, Bank Account
- *   - Single-pass overlap resolver so no partial fragments remain
+ *   - Human-readable "reason" on every match for Click-to-Explain UI
+ *   - Single-pass overlap resolver + optional ignore list
  * ============================================================================
  */
 (function (globalScope) {
   "use strict";
 
-  /* --------------------------------------------------------------------------
-   * 1. DIGIT NORMALIZATION & CHECKSUM VALIDATORS
-   * -------------------------------------------------------------------------- */
   function normalizeDevanagariDigits(text) {
     return String(text || "").replace(/[\u0966-\u096F]/g, function (ch) {
       return String(ch.charCodeAt(0) - 0x0966);
@@ -31,6 +30,24 @@
 
   function stripSeparators(val) {
     return String(val || "").replace(/[\s-]/g, "");
+  }
+
+  function shannonEntropy(str) {
+    var s = String(str || "");
+    if (!s.length) return 0;
+    var counts = Object.create(null);
+    for (var i = 0; i < s.length; i += 1) {
+      var ch = s.charAt(i);
+      counts[ch] = (counts[ch] || 0) + 1;
+    }
+    var entropy = 0;
+    var len = s.length;
+    var keys = Object.keys(counts);
+    for (var k = 0; k < keys.length; k += 1) {
+      var p = counts[keys[k]] / len;
+      entropy -= p * (Math.log(p) / Math.LN2);
+    }
+    return entropy;
   }
 
   function luhnCheck(numStr) {
@@ -50,7 +67,6 @@
     return sum % 10 === 0;
   }
 
-  // Standard Verhoeff dihedral group D5 tables for Aadhaar validation
   var VERHOEFF_D = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
     [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
@@ -106,9 +122,6 @@
     return false;
   }
 
-  /* --------------------------------------------------------------------------
-   * 2. TOKEN METADATA & UPI HANDLES
-   * -------------------------------------------------------------------------- */
   var TOKEN_META = {
     "[PRIVATE_KEY_HIDDEN]": { key: "secrets", countKey: "passwords", label: "Private Key", chipClass: "token-password", isHighRisk: true },
     "[API_KEY_HIDDEN]": { key: "secrets", countKey: "passwords", label: "API Key", chipClass: "token-password", isHighRisk: true },
@@ -137,13 +150,10 @@
     "waicici", "wasbi", "ptyes", "ptaxis", "pthdfc", "ptsbi", "payzapp", "yapl"
   ].join("|");
 
-  /* --------------------------------------------------------------------------
-   * 3. CANDIDATE MATCH COLLECTION (SPAN-BASED, PRIORITY ORDERED)
-   * -------------------------------------------------------------------------- */
   function collectAllMatches(normText) {
     var candidates = [];
 
-    function pushMatch(start, end, token, priority) {
+    function push(start, end, token, priority, reason) {
       if (start < 0 || end <= start || end > normText.length) return;
       var meta = TOKEN_META[token];
       candidates.push({
@@ -155,7 +165,8 @@
         key: meta.key,
         countKey: meta.countKey,
         label: meta.label,
-        isHighRisk: meta.isHighRisk
+        isHighRisk: meta.isHighRisk,
+        reason: reason || ("Matched " + meta.label + " pattern")
       });
     }
 
@@ -168,11 +179,11 @@
       }
     }
 
-    // P1: PEM Private Key blocks (multi-line or single header)
+    // P1: PEM Private Key blocks
     forEachRegex(
       /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|$)/g,
       function (m) {
-        pushMatch(m.index, m.index + m[0].length, "[PRIVATE_KEY_HIDDEN]", 1);
+        push(m.index, m.index + m[0].length, "[PRIVATE_KEY_HIDDEN]", 1, "Matched PEM private key header/block");
       }
     );
 
@@ -183,150 +194,177 @@
         var pwStart = m.index + m[0].length - 1 - m[2].length;
         var pwEnd = pwStart + m[2].length;
         if (!isPlaceholderValue(m[2])) {
-          pushMatch(pwStart, pwEnd, "[PASSWORD_BLOCKED]", 2);
+          push(pwStart, pwEnd, "[PASSWORD_BLOCKED]", 2, "Found password embedded inside a database/service URL");
         }
       }
     );
 
-    // P3: API Keys & Tokens (OpenAI, Anthropic, GitHub classic & fine-grained, Google, AWS AKIA/ASIA, JWT)
-    var secretRegexes = [
-      /\bsk-proj-[A-Za-z0-9_-]{16,}\b/g,
-      /\bsk-ant-[A-Za-z0-9_-]{16,}\b/g,
-      /\bsk-[A-Za-z0-9_-]{20,}\b/g,
-      /\bgithub_pat_[A-Za-z0-9_]{22,}\b/g,
-      /\bgh[posu]_[A-Za-z0-9]{30,}\b/g,
-      /\bAIza[0-9A-Za-z_-]{35}\b/g,
-      /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-      /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g
+    // P3: Known API Keys & Tokens
+    var secretRules = [
+      { re: /\bsk-proj-[A-Za-z0-9_-]{16,}\b/g, why: "Matched OpenAI project API key prefix (sk-proj-)" },
+      { re: /\bsk-ant-[A-Za-z0-9_-]{16,}\b/g, why: "Matched Anthropic API key prefix (sk-ant-)" },
+      { re: /\bsk-[A-Za-z0-9_-]{20,}\b/g, why: "Matched secret API key prefix (sk-)" },
+      { re: /\bgithub_pat_[A-Za-z0-9_]{22,}\b/g, why: "Matched GitHub fine-grained token prefix (github_pat_)" },
+      { re: /\bgh[posu]_[A-Za-z0-9]{30,}\b/g, why: "Matched GitHub classic token prefix (ghp_/gho_/ghu_/ghs_)" },
+      { re: /\bAIza[0-9A-Za-z_-]{35}\b/g, why: "Matched Google API key prefix (AIza)" },
+      { re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, why: "Matched AWS access key prefix (AKIA/ASIA)" },
+      { re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, why: "Matched 3-part JWT bearer token structure" }
     ];
-    secretRegexes.forEach(function (re) {
-      forEachRegex(re, function (m) {
-        pushMatch(m.index, m.index + m[0].length, "[API_KEY_HIDDEN]", 3);
+    secretRules.forEach(function (sr) {
+      forEachRegex(sr.re, function (m) {
+        push(m.index, m.index + m[0].length, "[API_KEY_HIDDEN]", 3, sr.why);
       });
     });
 
-    // P4: Passwords, DB_PASSWORD=X, pwd, passcode (mask ONLY the value, keep "is" / ":" / "=")
-    // Handles: "my password is X", "DB_PASSWORD=X", "pwd: X", "passcode = X"
+    // P3b: On-device Shannon Entropy detector for UNKNOWN/custom secrets in assignments
+    forEachRegex(
+      /(\b[A-Za-z0-9_]*(?:secret|token|api[_-]?key|access[_-]?key|auth|signing|webhook|credential|salt|private)[A-Za-z0-9_]*\s*[:=]\s*['"]?)([A-Za-z0-9+/=_-]{16,})/gi,
+      function (m) {
+        var prefix = m[1];
+        var val = m[2];
+        if (isPlaceholderValue(val) || /^https?:\/\//i.test(val)) return;
+        var ent = shannonEntropy(val);
+        if (ent >= 3.5) {
+          var vStart = m.index + prefix.length;
+          push(
+            vStart,
+            vStart + val.length,
+            "[API_KEY_HIDDEN]",
+            3,
+            "High Shannon entropy (" + ent.toFixed(2) + " bits/char) in secret-like assignment"
+          );
+        }
+      }
+    );
+
+    // P4: Passwords, DB_PASSWORD=X, pwd, passcode (mask ONLY the value)
     forEachRegex(
       /(\b[A-Za-z0-9_]*(?:password|passwd|passcode|pwd)\s*(?:is\b|[:=])\s*['"]?)([^\s'"`,;]+)/gi,
       function (m) {
         var prefix = m[1];
         var val = m[2];
         if (!val || val.length < 2) return;
-        // Skip common English words following "is" when no punctuation/digit is present
         if (/\bis\s*$/i.test(prefix) && /^(?:not|the|a|an|too|very|strong|weak|required|missing|empty|wrong|incorrect|reset|expired|changed|hidden|secret|safe|stored|hashed|encrypted|compromised|leaked)$/i.test(val)) {
           return;
         }
         if (isPlaceholderValue(val)) return;
         var valStart = m.index + prefix.length;
-        var valEnd = valStart + val.length;
-        pushMatch(valStart, valEnd, "[PASSWORD_BLOCKED]", 4);
+        push(valStart, valStart + val.length, "[PASSWORD_BLOCKED]", 4, "Detected password value after keyword (is / : / =)");
       }
     );
 
-    // P5: Payment Cards (13-19 digits, spaced or hyphenated, MUST pass Luhn) — before Aadhaar!
+    // P5: Payment Cards (Luhn checksum — before Aadhaar!)
     forEachRegex(/\b\d(?:[\s-]?\d){12,18}\b/g, function (m) {
       var digitsOnly = stripSeparators(m[0]);
       if (digitsOnly.length >= 13 && digitsOnly.length <= 19 && luhnCheck(digitsOnly)) {
-        pushMatch(m.index, m.index + m[0].length, "[CARD_HIDDEN]", 5);
+        push(m.index, m.index + m[0].length, "[CARD_HIDDEN]", 5, "Passed Luhn payment-card checksum (" + digitsOnly.length + " digits)");
       }
     });
 
     // P6: Email addresses
     forEachRegex(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, function (m) {
-      pushMatch(m.index, m.index + m[0].length, "[EMAIL_HIDDEN]", 6);
+      push(m.index, m.index + m[0].length, "[EMAIL_HIDDEN]", 6, "Matched email address format");
     });
 
-    // P7: Indian UPI IDs (after Email so domain.tld stays Email)
+    // P7: Indian UPI IDs
     var upiRe = new RegExp("\\b[a-zA-Z0-9._-]{2,}@(?:" + UPI_HANDLES + ")\\b", "gi");
     forEachRegex(upiRe, function (m) {
-      pushMatch(m.index, m.index + m[0].length, "[UPI_HIDDEN]", 7);
+      push(m.index, m.index + m[0].length, "[UPI_HIDDEN]", 7, "Matched known Indian UPI payment handle");
     });
 
-    // P8: Indian PAN Card (uppercase always; lowercase only with PAN context)
+    // P8: Indian PAN Card
     var panCtx = /\b(?:pan(?:\s*(?:no|number|card|id))?|tax\s*id|permanent\s*account)\b[:\s-]*/i;
     forEachRegex(/\b[A-Za-z]{5}\d{4}[A-Za-z]\b/g, function (m) {
       var isUpper = /^[A-Z]{5}\d{4}[A-Z]$/.test(m[0]);
       if (isUpper || hasContextBefore(normText, m.index, panCtx, 32)) {
-        pushMatch(m.index, m.index + m[0].length, "[PAN_HIDDEN]", 8);
+        push(
+          m.index,
+          m.index + m[0].length,
+          "[PAN_HIDDEN]",
+          8,
+          isUpper ? "Matched uppercase Indian PAN format (AAAAA9999A)" : "Matched lowercase PAN near 'PAN' context"
+        );
       }
     });
 
-    // P9: Indian Passport (context-aware to avoid false positives on short codes)
+    // P9: Indian Passport (context-aware)
     var passportCtx = /\b(?:passport(?:\s*(?:no|number|id))?)\b[:\s-]*/i;
     forEachRegex(/\b[A-PR-WYa-pr-wy][1-9]\d\s?\d{4}[1-9]\b/g, function (m) {
       if (hasContextBefore(normText, m.index, passportCtx, 32)) {
-        pushMatch(m.index, m.index + m[0].length, "[PASSPORT_HIDDEN]", 9);
+        push(m.index, m.index + m[0].length, "[PASSPORT_HIDDEN]", 9, "Matched Indian passport number near 'passport' context");
       }
     });
 
-    // P10: Voter ID / EPIC (3 letters + 7 digits; uppercase always, lowercase with context)
+    // P10: Voter ID / EPIC
     var voterCtx = /\b(?:voter(?:\s*id)?|epic(?:\s*(?:no|number))?|elector(?:'s)?\s*(?:id|card))\b[:\s-]*/i;
     forEachRegex(/\b[A-Za-z]{3}\d{7}\b/g, function (m) {
       var isUpper = /^[A-Z]{3}\d{7}$/.test(m[0]);
       if (isUpper || hasContextBefore(normText, m.index, voterCtx, 32)) {
-        pushMatch(m.index, m.index + m[0].length, "[VOTER_ID_HIDDEN]", 10);
+        push(m.index, m.index + m[0].length, "[VOTER_ID_HIDDEN]", 10, "Matched Indian Voter ID / EPIC format");
       }
     });
 
-    // P11: IFSC Code (4 letters + '0' + 6 alphanumeric; uppercase always, lowercase with context)
+    // P11: IFSC Code
     var ifscCtx = /\b(?:ifsc(?:\s*(?:code|no))?|bank\s*code)\b[:\s-]*/i;
     forEachRegex(/\b[A-Za-z]{4}0[A-Za-z0-9]{6}\b/g, function (m) {
-      var isUpper = /^[A-Z]{4}0[A-Z0-9]{6}$/.test(m[0]);
+      var isUpper = /^[A-Z]{4}0[A-Za-z0-9]{6}$/.test(m[0]);
       if (isUpper || hasContextBefore(normText, m.index, ifscCtx, 28)) {
-        pushMatch(m.index, m.index + m[0].length, "[IFSC_HIDDEN]", 11);
+        push(m.index, m.index + m[0].length, "[IFSC_HIDDEN]", 11, "Matched Indian bank IFSC branch code format");
       }
     });
 
-    // P12: Aadhaar 12-digit ID (plain, spaced, or hyphenated, Devanagari supported)
-    // Mask if Verhoeff passes OR if Aadhaar context is present near it.
+    // P12: Aadhaar 12-digit ID (Verhoeff OR context)
     var aadhaarCtx = /\b(?:aadhaar|aadhar|adhaar|uidai|uid)(?:\s*(?:no|number|card|id))?\b[:\s-]*/i;
     forEachRegex(/(?<!\d)(\d{4}[\s-]?\d{4}[\s-]?\d{4})(?!\d)/g, function (m) {
       var rawVal = m[1];
       var validVerhoeff = verhoeffCheck(rawVal);
       var hasCtx = hasContextBefore(normText, m.index, aadhaarCtx, 36);
       if (validVerhoeff || hasCtx) {
-        pushMatch(m.index, m.index + rawVal.length, "[ID_HIDDEN]", 12);
+        push(
+          m.index,
+          m.index + rawVal.length,
+          "[ID_HIDDEN]",
+          12,
+          validVerhoeff
+            ? "Verified Aadhaar Verhoeff check digit (12 digits)"
+            : "12-digit number found near Aadhaar/UID context"
+        );
       }
     });
 
-    // P13: Bank Account Number (context-aware: 9-18 digits)
+    // P13: Bank Account Number (context-aware)
     var bankCtx = /\b(?:a\/c|acct|acc|account|bank\s*(?:a\/c|acct|account|no|number)|savings?\s*(?:a\/c|account)|current\s*(?:a\/c|account))(?:\s*(?:no|number|#))?\b[:\s-]*/i;
     forEachRegex(/(?<!\d)(\d{9,18})(?!\d)/g, function (m) {
       if (hasContextBefore(normText, m.index, bankCtx, 36)) {
-        pushMatch(m.index, m.index + m[1].length, "[BANK_ACCT_HIDDEN]", 13);
+        push(m.index, m.index + m[1].length, "[BANK_ACCT_HIDDEN]", 13, "9-18 digit number near bank account context");
       }
     });
 
-    // P14: Indian Phone Numbers (+91 optional, spaced/hyphenated e.g. +91 98765 43210, 98765-43210)
+    // P14: Indian Phone Numbers
     forEachRegex(/(?<!\d)((?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}|(?:\+91[\s-]?)?[6-9]\d{9})(?!\d)/g, function (m) {
-      pushMatch(m.index, m.index + m[1].length, "[PHONE_HIDDEN]", 14);
+      push(m.index, m.index + m[1].length, "[PHONE_HIDDEN]", 14, "Matched Indian mobile number format (+91 / 10 digits)");
     });
 
-    // P15: Date of Birth (context-aware so plain years / project dates aren't masked)
+    // P15: Date of Birth (context-aware)
     var dobCtx = /\b(?:dob|d\.o\.b\.?|date\s+of\s+birth|birth\s*date|birthday|born(?:\s+on)?)\b[:\s-]*/i;
     forEachRegex(
       /\b(?:\d{1,2}[\/\-.]\d{1,2}[\/\-.](?:19|20)\d{2}|(?:19|20)\d{2}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+(?:19|20)\d{2})\b/gi,
       function (m) {
         if (hasContextBefore(normText, m.index, dobCtx, 28)) {
-          pushMatch(m.index, m.index + m[0].length, "[DOB_HIDDEN]", 15);
+          push(m.index, m.index + m[0].length, "[DOB_HIDDEN]", 15, "Matched date near DOB / birthday context");
         }
       }
     );
 
-    // P16: College Roll Number (e.g., 23B81A0501)
+    // P16: College Roll Number
     forEachRegex(/\b\d{2}[A-Za-z]\d{2}[A-Za-z]\d{4}\b/g, function (m) {
-      pushMatch(m.index, m.index + m[0].length, "[ROLL_NO_HIDDEN]", 16);
+      push(m.index, m.index + m[0].length, "[ROLL_NO_HIDDEN]", 16, "Matched college roll number format (e.g. 23B81A0501)");
     });
 
     return candidates;
   }
 
-  /* --------------------------------------------------------------------------
-   * 4. OVERLAP RESOLVER & PUBLIC API
-   * -------------------------------------------------------------------------- */
   function resolveOverlaps(candidates) {
-    // Higher priority first (smaller number), then longer span, then earlier start
     candidates.sort(function (a, b) {
       if (a.priority !== b.priority) return a.priority - b.priority;
       if (a.length !== b.length) return b.length - a.length;
@@ -344,18 +382,14 @@
           break;
         }
       }
-      if (!overlaps) {
-        accepted.push(cand);
-      }
+      if (!overlaps) accepted.push(cand);
     }
 
-    accepted.sort(function (a, b) {
-      return a.start - b.start;
-    });
+    accepted.sort(function (a, b) { return a.start - b.start; });
     return accepted;
   }
 
-  function scanAndMask(inputText) {
+  function scanAndMask(inputText, ignoredSet) {
     var raw = typeof inputText === "string" ? inputText : "";
     var pluralCounts = { emails: 0, phones: 0, rollNos: 0, govIds: 0, passwords: 0 };
     var singularCounts = { email: 0, phone: 0, rollNo: 0, id: 0, password: 0, secrets: 0 };
@@ -377,8 +411,12 @@
 
     var normText = normalizeDevanagariDigits(raw);
     var resolved = resolveOverlaps(collectAllMatches(normText));
+    if (ignoredSet && typeof ignoredSet.has === "function") {
+      resolved = resolved.filter(function (m) {
+        return !ignoredSet.has(raw.slice(m.start, m.end));
+      });
+    }
 
-    // Reconstruct output in a single forward pass
     var out = [];
     var cursor = 0;
     var labelCounts = Object.create(null);
@@ -434,6 +472,7 @@
     TOKEN_META: TOKEN_META,
     ALL_TOKENS: ALL_TOKENS,
     normalizeDevanagariDigits: normalizeDevanagariDigits,
+    shannonEntropy: shannonEntropy,
     luhnCheck: luhnCheck,
     verhoeffCheck: verhoeffCheck,
     scanAndMask: scanAndMask

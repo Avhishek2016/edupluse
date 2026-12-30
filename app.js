@@ -34,6 +34,7 @@
    * SECTION 1: CONFIGURATION, REGEX RULES & STATE
    * -------------------------------------------------------------------------- */
   const STORAGE_KEY = "edushield_counts";
+  const THEME_KEY = "edushield_theme";
   const DEBOUNCE_MS = 200;
 
   const SAMPLE_PROMPT = [
@@ -151,6 +152,10 @@
   }
 
   // In-memory state (never contains raw text in storage)
+  let ignoredValues = new Set();
+  let selectedExplainMatch = null;
+  let vaultTimerId = null;
+  let vaultSecondsLeft = 0;
   let memoryCounts = createEmptyCounts();
   let storageAvailable = true;
   let debounceTimer = null;
@@ -169,10 +174,29 @@
    * SECTION 2: SAFE DOM REFERENCES (ALL NULL-CHECKED BEFORE USE)
    * -------------------------------------------------------------------------- */
   const el = {
+    privacyNote: document.getElementById("privacyNote"),
     rawInput: document.getElementById("rawInput"),
     charCount: document.getElementById("charCount"),
+    numberedTokensToggle: document.getElementById("numberedTokensToggle"),
     loadSampleBtn: document.getElementById("loadSampleBtn"),
     clearPromptBtn: document.getElementById("clearPromptBtn"),
+
+    vaultStatusBadge: document.getElementById("vaultStatusBadge"),
+    restoreInput: document.getElementById("restoreInput"),
+    restoreBtn: document.getElementById("restoreBtn"),
+    copyRestoredBtn: document.getElementById("copyRestoredBtn"),
+    wipeVaultBtn: document.getElementById("wipeVaultBtn"),
+    restoredOutput: document.getElementById("restoredOutput"),
+    restoreFeedback: document.getElementById("restoreFeedback"),
+
+    fileDropZone: document.getElementById("fileDropZone"),
+    scrubFileInput: document.getElementById("scrubFileInput"),
+    fileScrubBadge: document.getElementById("fileScrubBadge"),
+    fileScrubError: document.getElementById("fileScrubError"),
+    fileScrubResult: document.getElementById("fileScrubResult"),
+    fileScrubSummary: document.getElementById("fileScrubSummary"),
+    downloadScrubbedBtn: document.getElementById("downloadScrubbedBtn"),
+    clearScrubFileBtn: document.getElementById("clearScrubFileBtn"),
 
     idPhotoInput: document.getElementById("idPhotoInput"),
     downloadBlurBtn: document.getElementById("downloadBlurBtn"),
@@ -181,6 +205,9 @@
     photoError: document.getElementById("photoError"),
     idCanvas: document.getElementById("idCanvas"),
     canvasPlaceholder: document.getElementById("canvasPlaceholder"),
+    blurStrengthInput: document.getElementById("blurStrengthInput"),
+    blurStrengthLabel: document.getElementById("blurStrengthLabel"),
+    undoBoxBtn: document.getElementById("undoBoxBtn"),
 
     sanitizedOutput: document.getElementById("sanitizedOutput"),
     scanStatusBadge: document.getElementById("scanStatusBadge"),
@@ -188,11 +215,14 @@
     riskBadge: document.getElementById("riskBadge"),
     riskIcon: document.getElementById("riskIcon"),
     riskLabel: document.getElementById("riskLabel"),
+    privacyGradeBadge: document.getElementById("privacyGradeBadge"),
     riskMeter: document.getElementById("riskMeter"),
     meterFill: document.getElementById("meterFill"),
     riskSummary: document.getElementById("riskSummary"),
+    fixAdviceLine: document.getElementById("fixAdviceLine"),
     copySafeBtn: document.getElementById("copySafeBtn"),
     saveCountsBtn: document.getElementById("saveCountsBtn"),
+    downloadAuditBtn: document.getElementById("downloadAuditBtn"),
     sandboxFeedback: document.getElementById("sandboxFeedback"),
 
     trackerForm: document.getElementById("trackerForm"),
@@ -221,6 +251,7 @@
     resetDialog: document.getElementById("resetDialog"),
     cancelResetBtn: document.getElementById("cancelResetBtn"),
     confirmResetBtn: document.getElementById("confirmResetBtn"),
+    themeToggleBtn: document.getElementById("themeToggleBtn"),
     srAnnouncer: document.getElementById("srAnnouncer")
   };
 
@@ -363,7 +394,7 @@
 
   function scanAndMask(inputText) {
     if (ENGINE && typeof ENGINE.scanAndMask === "function") {
-      const res = ENGINE.scanAndMask(inputText);
+      const res = ENGINE.scanAndMask(inputText, ignoredValues);
       return {
         raw: res.raw,
         sanitized: res.sanitized,
@@ -389,28 +420,147 @@
   /* --------------------------------------------------------------------------
    * SECTION 5: LIVE SAFE-AI SANDBOX UI (SAFE DOM ONLY — NO innerHTML)
    * -------------------------------------------------------------------------- */
+  // RAM-only vault for Mask & Restore (never persisted to storage)
+  let restoreVault = Object.create(null); // { "[EMAIL_1]": "original@email.com" }
+  let numberedChipMap = Object.create(null); // { "[EMAIL_1]": { chipClass: "..." } }
+  let lastRestoredText = "";
+
+  // Local File Scrubber state (in memory only)
+  let scrubbedFileName = "";
+  let scrubbedFileContent = "";
+
+  // Selective ID Photo Redaction state
+  let loadedIdImage = null;
+  let redactionMode = "full"; // "full" | "blur-box" | "black-box"
+  let blurStrength = 12;
+  let redactionBoxes = []; // [{ x, y, w, h, kind }]
+  let activeDragBox = null;
+
+  function buildNumberedMask(raw, matches) {
+    restoreVault = Object.create(null);
+    numberedChipMap = Object.create(null);
+    const counters = Object.create(null);
+    const out = [];
+    let cursor = 0;
+
+    for (let i = 0; i < matches.length; i += 1) {
+      const m = matches[i];
+      const orig = raw.slice(m.start, m.end);
+      const base = m.token.replace(/^\[|\]$/g, "").replace(/_(?:HIDDEN|BLOCKED)$/, "");
+      counters[base] = (counters[base] || 0) + 1;
+      const numberedToken = "[" + base + "_" + counters[base] + "]";
+      restoreVault[numberedToken] = orig;
+      numberedChipMap[numberedToken] = TOKEN_MAP[m.token] || { chipClass: "token-id" };
+      out.push(raw.slice(cursor, m.start));
+      out.push(numberedToken);
+      cursor = m.end;
+    }
+    out.push(raw.slice(cursor));
+    return out.join("");
+  }
+
+  function stopVaultTimer() {
+    if (vaultTimerId) {
+      window.clearInterval(vaultTimerId);
+      vaultTimerId = null;
+    }
+    const timerEl = document.getElementById("vaultTimerLabel");
+    if (timerEl) {
+      timerEl.textContent = "";
+      timerEl.hidden = true;
+    }
+  }
+
+  function startVaultTimer() {
+    const timerEl = document.getElementById("vaultTimerLabel");
+    if (vaultTimerId) window.clearInterval(vaultTimerId);
+    vaultSecondsLeft = 15 * 60;
+    const renderTick = () => {
+      if (!timerEl) return;
+      const m = String(Math.floor(vaultSecondsLeft / 60)).padStart(2, "0");
+      const s = String(vaultSecondsLeft % 60).padStart(2, "0");
+      timerEl.textContent = "Auto-wipes in " + m + ":" + s;
+      timerEl.hidden = false;
+    };
+    renderTick();
+    vaultTimerId = window.setInterval(() => {
+      vaultSecondsLeft -= 1;
+      if (vaultSecondsLeft <= 0) {
+        restoreVault = Object.create(null);
+        numberedChipMap = Object.create(null);
+        lastRestoredText = "";
+        stopVaultTimer();
+        updateVaultBadge();
+        const outEl = document.getElementById("restoredOutput");
+        if (outEl) { outEl.textContent = ""; outEl.hidden = true; }
+        const fb = document.getElementById("restoreFeedback");
+        if (fb) fb.textContent = "RAM vault auto-wiped after 15 minutes.";
+        return;
+      }
+      renderTick();
+    }, 1000);
+  }
+
+  function updateVaultBadge() {
+    const count = Object.keys(restoreVault).length;
+    if (el.vaultStatusBadge) {
+      el.vaultStatusBadge.textContent = count + " saved on this tab";
+      el.vaultStatusBadge.className = "hint";
+    }
+    if (el.wipeVaultBtn) el.wipeVaultBtn.disabled = count === 0;
+    if (count > 0 && !vaultTimerId) {
+      startVaultTimer();
+    } else if (count === 0) {
+      stopVaultTimer();
+    }
+  }
+
+  function showTokenExplanation(match, displayToken) {
+    const bar = document.getElementById("tokenExplainBar");
+    const title = document.getElementById("explainTokenTitle");
+    const reason = document.getElementById("explainTokenReason");
+    if (!bar || !title || !reason || !match) return;
+    const origValue = currentScan.raw.slice(match.start, match.end);
+    selectedExplainMatch = origValue;
+    title.textContent = displayToken + " — " + (match.label || "Hidden item");
+    reason.textContent = match.reason || "Matched privacy detection rule.";
+    bar.hidden = false;
+  }
+
   function renderSanitizedOutput(text) {
     if (!el.sanitizedOutput) return;
     el.sanitizedOutput.textContent = "";
 
     if (!text || !text.trim()) {
       el.sanitizedOutput.classList.add("is-empty");
-      el.sanitizedOutput.textContent =
-        "Your masked, safe prompt will appear here automatically as you type.";
+      el.sanitizedOutput.textContent = "Paste a message here, or try an example.";
       return;
     }
 
     el.sanitizedOutput.classList.remove("is-empty");
     const fragment = document.createDocumentFragment();
-    const parts = text.split(TOKEN_SPLIT_REGEX);
+    const numberedKeys = Object.keys(numberedChipMap);
+    const activeRegex =
+      el.numberedTokensToggle && el.numberedTokensToggle.checked && numberedKeys.length > 0
+        ? new RegExp("(" + numberedKeys.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")")
+        : TOKEN_SPLIT_REGEX;
+    const parts = text.split(activeRegex);
+    let matchIdx = 0;
 
     parts.forEach((part) => {
       if (!part) return;
-      const rule = TOKEN_MAP[part];
+      const rule = numberedChipMap[part] || TOKEN_MAP[part];
       if (rule) {
-        const chip = document.createElement("span");
+        const chip = document.createElement("button");
+        chip.type = "button";
         chip.className = "token " + rule.chipClass;
         chip.textContent = part;
+        chip.title = "Click to see why this was hidden";
+        const capturedMatch = (currentScan.matches && currentScan.matches[matchIdx]) || null;
+        matchIdx += 1;
+        chip.addEventListener("click", () => {
+          if (capturedMatch) showTokenExplanation(capturedMatch, part);
+        });
         fragment.appendChild(chip);
       } else {
         fragment.appendChild(document.createTextNode(part));
@@ -449,8 +599,8 @@
 
     if (!anyFound) {
       const empty = document.createElement("span");
-      empty.className = "chip-muted";
-      empty.textContent = "No sensitive patterns detected yet.";
+      empty.className = "hint";
+      empty.textContent = "Nothing hidden yet.";
       fragment.appendChild(empty);
     }
 
@@ -458,47 +608,94 @@
   }
 
   function updateRiskMeter(scan) {
-    if (!el.riskBadge || !el.riskLabel || !el.riskIcon || !el.meterFill || !el.riskMeter || !el.riskSummary) {
+    if (!el.riskLabel || !el.meterFill || !el.riskMeter || !el.riskSummary) {
       return;
     }
 
     const level = scan.riskLevel;
-    el.riskBadge.classList.remove("risk-low", "risk-medium", "risk-high");
+    el.riskLabel.classList.remove("risk-low", "risk-medium", "risk-high");
     el.meterFill.classList.remove("meter-low", "meter-medium", "meter-high");
 
     let meterValue = 8;
-    let iconChar = "\u25CF"; // circle
-    let summary = "0 findings detected. Prompt looks safe for classroom AI tools.";
+    let summary = "Nothing private spotted yet.";
+    let riskWord = "Low";
+    const thingWord = scan.totalFindings === 1 ? "thing" : "things";
 
     if (level === "HIGH") {
-      el.riskBadge.classList.add("risk-high");
+      el.riskLabel.classList.add("risk-high");
       el.meterFill.classList.add("meter-high");
-      meterValue = scan.counts.password > 0 ? 96 : Math.min(95, 68 + scan.totalFindings * 6);
-      iconChar = "\u25A0"; // square
-      summary =
-        scan.counts.password > 0
-          ? scan.totalFindings + " finding(s) detected including a plain-text password — masked locally before copying."
-          : scan.totalFindings + " findings detected (3+ triggers HIGH risk). Review masked output before sharing.";
+      meterValue = scan.counts.password > 0 || scan.counts.secrets > 0 ? 96 : Math.min(95, 68 + scan.totalFindings * 6);
+      riskWord = "High";
+      summary = "We hid " + scan.totalFindings + " " + thingWord + ". Check carefully before you copy.";
     } else if (level === "MEDIUM") {
-      el.riskBadge.classList.add("risk-medium");
+      el.riskLabel.classList.add("risk-medium");
       el.meterFill.classList.add("meter-medium");
       meterValue = 52;
-      iconChar = "\u25B2"; // triangle
-      summary = scan.totalFindings + " finding(s) detected and replaced with safe tokens.";
+      riskWord = "Medium";
+      summary = "We hid " + scan.totalFindings + " " + thingWord + ". Ready to copy when you are.";
     } else {
-      el.riskBadge.classList.add("risk-low");
+      el.riskLabel.classList.add("risk-low");
       el.meterFill.classList.add("meter-low");
       if (scan.raw.trim().length > 0) {
-        summary = "0 findings detected. Prompt looks clean and safe to use.";
+        summary = "Nothing private spotted — looks safe to share.";
       }
     }
 
-    el.riskIcon.textContent = iconChar;
-    el.riskLabel.textContent = level;
+    el.riskLabel.textContent = riskWord;
     el.meterFill.style.width = meterValue + "%";
     el.riskMeter.setAttribute("aria-valuenow", String(meterValue));
     el.riskMeter.setAttribute("aria-valuetext", level + " risk: " + scan.totalFindings + " findings detected");
     el.riskSummary.textContent = summary;
+
+    // Privacy Grade (A+ to F) + tailored actionable advice
+    if (el.privacyGradeBadge) {
+      el.privacyGradeBadge.classList.remove("grade-a", "grade-c", "grade-f");
+      let grade = "A+";
+      let gClass = "grade-a";
+      if (scan.counts.secrets > 0 || scan.counts.password > 0 || scan.totalFindings >= 5) {
+        grade = "F";
+        gClass = "grade-f";
+      } else if (scan.totalFindings >= 3) {
+        grade = "D";
+        gClass = "grade-f";
+      } else if (scan.totalFindings === 2) {
+        grade = "C";
+        gClass = "grade-c";
+      } else if (scan.totalFindings === 1) {
+        grade = "B";
+        gClass = "grade-c";
+      }
+      el.privacyGradeBadge.classList.add(gClass);
+      el.privacyGradeBadge.textContent = "Grade " + grade;
+      scan.privacyGrade = grade;
+    }
+
+    if (el.fixAdviceLine) {
+      const tips = [];
+      if (scan.counts.secrets > 0) {
+        tips.push("Rotate/revoke exposed API keys — masking alone does not deactivate leaked tokens.");
+      }
+      if (scan.counts.password > 0) {
+        tips.push("Change any pasted password and move DB credentials to environment variables.");
+      }
+      if (scan.counts.id > 0) {
+        tips.push("Never share Aadhaar, PAN, card, UPI, or bank details with public AI tools.");
+      }
+      if (scan.counts.email > 0 || scan.counts.phone > 0 || scan.counts.rollNo > 0) {
+        tips.push("Share the masked copy above — or enable Numbered tokens to restore values locally.");
+      }
+      if (tips.length > 0) {
+        el.fixAdviceLine.textContent = "Next step: " + tips[0];
+        el.fixAdviceLine.hidden = false;
+      } else {
+        el.fixAdviceLine.textContent = "";
+        el.fixAdviceLine.hidden = true;
+      }
+    }
+
+    if (el.downloadAuditBtn) {
+      el.downloadAuditBtn.disabled = !scan.raw.trim();
+    }
   }
 
   function updatePasswordGuardPillar() {
@@ -531,6 +728,15 @@
     }
 
     currentScan = scanAndMask(rawValue);
+    if (el.numberedTokensToggle && el.numberedTokensToggle.checked && currentScan.matches && currentScan.matches.length > 0) {
+      currentScan.sanitized = buildNumberedMask(currentScan.raw, currentScan.matches);
+    } else if (!el.numberedTokensToggle || !el.numberedTokensToggle.checked) {
+      numberedChipMap = Object.create(null);
+      if (!rawValue.trim()) {
+        restoreVault = Object.create(null);
+      }
+    }
+    updateVaultBadge();
     renderSanitizedOutput(currentScan.sanitized);
     renderFindingChips(currentScan.counts);
     updateRiskMeter(currentScan);
@@ -542,18 +748,19 @@
     }
 
     if (el.scanStatusBadge) {
-      el.scanStatusBadge.classList.remove("status-safe", "status-warn", "status-danger", "status-neutral");
+      el.scanStatusBadge.classList.remove("status-safe", "status-warn", "status-danger", "status-neutral", "status-low");
+      const tw = currentScan.totalFindings === 1 ? "thing" : "things";
       if (!rawValue.trim()) {
         el.scanStatusBadge.textContent = "Ready";
-        el.scanStatusBadge.classList.add("status-safe");
+        el.scanStatusBadge.classList.add("status-low");
       } else if (currentScan.totalFindings === 0) {
-        el.scanStatusBadge.textContent = "Clean";
-        el.scanStatusBadge.classList.add("status-safe");
+        el.scanStatusBadge.textContent = "Looks safe";
+        el.scanStatusBadge.classList.add("status-low");
       } else if (currentScan.riskLevel === "HIGH") {
-        el.scanStatusBadge.textContent = currentScan.totalFindings + " masked";
+        el.scanStatusBadge.textContent = "We hid " + currentScan.totalFindings + " " + tw;
         el.scanStatusBadge.classList.add("status-danger");
       } else {
-        el.scanStatusBadge.textContent = currentScan.totalFindings + " masked";
+        el.scanStatusBadge.textContent = "We hid " + currentScan.totalFindings + " " + tw;
         el.scanStatusBadge.classList.add("status-warn");
       }
     }
@@ -594,12 +801,276 @@
       });
     }
 
+    // One-click realistic student scenarios (all synthetic fake data; keys joined)
+    const SCENARIOS = {
+      debug: SAMPLE_PROMPT,
+      resume: [
+        "Please polish my internship resume:",
+        "Name: Demo Student | Email: student.demo@college.edu | Phone: +91 98765 43210",
+        "DOB: 15/08/2004 | PAN card: abcde1234f | Aadhaar: 2341 2341 2346",
+        "Passport No: A1234567 | Roll No: 23B81A0501"
+      ].join("\n"),
+      payment: [
+        "Draft a polite refund email for my hostel fee error:",
+        "Card: 4532 0151 1283 0366 | UPI: demo.student@okaxis",
+        "Bank account: 12345678901234 | IFSC: SBIN0001234",
+        "Order 100020003000 (not an Aadhaar number — should stay visible!)"
+      ].join("\n"),
+      secrets: [
+        "Why is my Node backend failing to connect?",
+        "DB_PASSWORD=Campus#2026",
+        "DATABASE_URL=postgres" + "://demoUser:" + "FakePass99" + "@db.example.edu:5432/app",
+        "OPENAI_API_KEY=" + "sk-" + "proj-" + "AbCdEfGhIjKlMnOpQrStUv1234",
+        "GITHUB_TOKEN=" + "github_" + "pat_" + "11ABCDEFG0123456789abcdefgh"
+      ].join("\n")
+    };
+
+    const scenarioButtons = Array.from(document.querySelectorAll(".scenario-btn"));
+    scenarioButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!el.rawInput) return;
+        const key = btn.getAttribute("data-scenario");
+        const text = SCENARIOS[key];
+        if (!text) return;
+        scenarioButtons.forEach((b) => b.classList.toggle("is-selected", b === btn));
+        if (debounceTimer) {
+          window.clearTimeout(debounceTimer);
+          debounceTimer = null;
+        }
+        el.rawInput.value = text;
+        lastSavedPrompt = null;
+        runScanNow();
+        showSandboxFeedback("Loaded '" + btn.textContent + "' scenario and masked locally.", false);
+      });
+    });
+
+    if (el.downloadAuditBtn) {
+      el.downloadAuditBtn.addEventListener("click", () => {
+        if (!currentScan.raw.trim()) return;
+        const lines = [
+          "EduShield Privacy Audit Report",
+          "Generated: " + new Date().toLocaleString(),
+          "Privacy Grade: " + (currentScan.privacyGrade || "A+"),
+          "Risk Level: " + currentScan.riskLevel,
+          "Total Sensitive Items Detected: " + currentScan.totalFindings,
+          "",
+          "Category Breakdown (counts only — zero raw text included):",
+          "- Secrets / API Keys: " + (currentScan.counts.secrets || 0),
+          "- Passwords / URL Credentials: " + (currentScan.counts.password || 0),
+          "- Emails: " + (currentScan.counts.email || 0),
+          "- IDs & Financial (Aadhaar/PAN/Card/UPI/Bank/DOB/Voter/Passport/IFSC): " + (currentScan.counts.id || 0),
+          "- Phone Numbers: " + (currentScan.counts.phone || 0),
+          "- College Roll Numbers: " + (currentScan.counts.rollNo || 0),
+          "",
+          "Zero data was transmitted to any server during this scan."
+        ];
+        if (currentScan.findings && currentScan.findings.length > 0) {
+          lines.push("Detailed Findings: " + currentScan.findings.join(", "));
+        }
+        ghDownloadSafeFile("edushield-privacy-audit.txt", lines.join("\n"));
+      });
+    }
+
+    if (el.numberedTokensToggle) {
+      el.numberedTokensToggle.addEventListener("change", () => {
+        if (!el.numberedTokensToggle.checked) {
+          numberedChipMap = Object.create(null);
+        }
+        runScanNow();
+      });
+    }
+
+    if (el.restoreBtn && el.restoreInput && el.restoredOutput) {
+      el.restoreBtn.addEventListener("click", () => {
+        const reply = el.restoreInput.value;
+        if (!reply.trim()) {
+          if (el.restoreFeedback) el.restoreFeedback.textContent = "Paste an AI reply first.";
+          return;
+        }
+        const keys = Object.keys(restoreVault);
+        if (keys.length === 0) {
+          if (el.restoreFeedback) {
+            el.restoreFeedback.textContent = "Vault is empty. Enable Numbered tokens and scan a prompt first.";
+          }
+          return;
+        }
+        let restored = reply;
+        let replacedCount = 0;
+        keys.forEach((tok) => {
+          if (restored.indexOf(tok) !== -1) {
+            const parts = restored.split(tok);
+            replacedCount += parts.length - 1;
+            restored = parts.join(restoreVault[tok]);
+          }
+        });
+        lastRestoredText = restored;
+        el.restoredOutput.textContent = restored;
+        el.restoredOutput.hidden = false;
+        if (el.copyRestoredBtn) el.copyRestoredBtn.disabled = false;
+        if (el.restoreFeedback) {
+          el.restoreFeedback.textContent =
+            replacedCount > 0
+              ? "Restored " + replacedCount + " token(s) locally in browser memory."
+              : "No matching vault tokens found in that reply.";
+        }
+      });
+    }
+
+    if (el.copyRestoredBtn) {
+      el.copyRestoredBtn.addEventListener("click", async () => {
+        if (!lastRestoredText) return;
+        const ok = await copyTextSafely(lastRestoredText);
+        if (el.restoreFeedback) {
+          el.restoreFeedback.textContent = ok
+            ? "Restored reply copied to clipboard."
+            : "Could not copy automatically. Select the text manually.";
+        }
+      });
+    }
+
+    if (el.wipeVaultBtn) {
+      el.wipeVaultBtn.addEventListener("click", () => {
+        restoreVault = Object.create(null);
+        numberedChipMap = Object.create(null);
+        lastRestoredText = "";
+        if (el.restoredOutput) {
+          el.restoredOutput.textContent = "";
+          el.restoredOutput.hidden = true;
+        }
+        if (el.copyRestoredBtn) el.copyRestoredBtn.disabled = true;
+        if (el.restoreFeedback) el.restoreFeedback.textContent = "RAM vault wiped cleanly.";
+        updateVaultBadge();
+      });
+    }
+
+    // Local File Scrubber
+    function resetFileScrubber() {
+      scrubbedFileName = "";
+      scrubbedFileContent = "";
+      if (el.scrubFileInput) el.scrubFileInput.value = "";
+      if (el.fileScrubResult) el.fileScrubResult.hidden = true;
+      if (el.fileScrubError) {
+        el.fileScrubError.textContent = "";
+        el.fileScrubError.hidden = true;
+      }
+      if (el.fileScrubBadge) {
+        el.fileScrubBadge.textContent = "No file";
+        el.fileScrubBadge.className = "status-pill status-neutral";
+      }
+    }
+
+    function processScrubFile(file) {
+      if (!file) return;
+      if (el.fileScrubError) el.fileScrubError.hidden = true;
+      if (file.size > 1024 * 1024) {
+        if (el.fileScrubError) {
+          el.fileScrubError.textContent = "File is larger than 1 MB. Please select a smaller text file.";
+          el.fileScrubError.hidden = false;
+        }
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === "string" ? reader.result : "";
+        if (text.indexOf("\0") !== -1) {
+          if (el.fileScrubError) {
+            el.fileScrubError.textContent = "Binary file detected. Please select a plain text or code file.";
+            el.fileScrubError.hidden = false;
+          }
+          return;
+        }
+        const scan = scanAndMask(text);
+        scrubbedFileName = "safe-" + (file.name || "file.txt");
+        scrubbedFileContent = scan.sanitized;
+        if (el.fileScrubBadge) {
+          el.fileScrubBadge.textContent =
+            scan.totalFindings > 0 ? scan.totalFindings + " masked" : "Clean";
+          el.fileScrubBadge.className =
+            scan.riskLevel === "HIGH"
+              ? "status-pill status-danger"
+              : scan.totalFindings > 0
+                ? "status-pill status-warn"
+                : "status-pill status-safe";
+        }
+        if (el.fileScrubSummary) {
+          el.fileScrubSummary.textContent =
+            scan.totalFindings > 0
+              ? file.name + ": masked " + scan.totalFindings + " sensitive item(s) locally (" + scan.riskLevel + " risk)."
+              : file.name + ": 0 sensitive items found — safe to share.";
+        }
+        if (el.fileScrubResult) el.fileScrubResult.hidden = false;
+      };
+      reader.onerror = () => {
+        if (el.fileScrubError) {
+          el.fileScrubError.textContent = "Could not read that file locally.";
+          el.fileScrubError.hidden = false;
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    if (el.scrubFileInput) {
+      el.scrubFileInput.addEventListener("change", () => {
+        const f = el.scrubFileInput.files && el.scrubFileInput.files[0];
+        if (f) processScrubFile(f);
+      });
+    }
+    if (el.fileDropZone) {
+      ["dragenter", "dragover"].forEach((evtName) => {
+        el.fileDropZone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          el.fileDropZone.classList.add("is-dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach((evtName) => {
+        el.fileDropZone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          el.fileDropZone.classList.remove("is-dragover");
+        });
+      });
+      el.fileDropZone.addEventListener("drop", (e) => {
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) processScrubFile(f);
+      });
+    }
+    if (el.downloadScrubbedBtn) {
+      el.downloadScrubbedBtn.addEventListener("click", () => {
+        if (!scrubbedFileName) return;
+        ghDownloadSafeFile(scrubbedFileName, scrubbedFileContent);
+      });
+    }
+    if (el.clearScrubFileBtn) {
+      el.clearScrubFileBtn.addEventListener("click", resetFileScrubber);
+    }
+
+    // Click-to-Explain controls
+    const ignoreBtn = document.getElementById("ignoreTokenBtn");
+    const closeExplainBtn = document.getElementById("closeExplainBtn");
+    const explainBar = document.getElementById("tokenExplainBar");
+    if (ignoreBtn) {
+      ignoreBtn.addEventListener("click", () => {
+        if (!selectedExplainMatch) return;
+        ignoredValues.add(selectedExplainMatch);
+        selectedExplainMatch = null;
+        if (explainBar) explainBar.hidden = true;
+        runScanNow();
+        showSandboxFeedback("Kept that value visible for this session.", false);
+      });
+    }
+    if (closeExplainBtn && explainBar) {
+      closeExplainBtn.addEventListener("click", () => {
+        explainBar.hidden = true;
+      });
+    }
+
     if (el.clearPromptBtn && el.rawInput) {
       el.clearPromptBtn.addEventListener("click", () => {
         if (debounceTimer) {
           window.clearTimeout(debounceTimer);
           debounceTimer = null;
         }
+        ignoredValues = new Set();
+        if (explainBar) explainBar.hidden = true;
         el.rawInput.value = "";
         lastSavedPrompt = null;
         runScanNow();
@@ -750,6 +1221,10 @@
 
   function resetPhotoPreview() {
     revokeCurrentObjectUrl();
+    loadedIdImage = null;
+    redactionBoxes = [];
+    activeDragBox = null;
+    if (el.undoBoxBtn) el.undoBoxBtn.disabled = true;
     if (el.idPhotoInput) {
       el.idPhotoInput.value = "";
     }
@@ -771,8 +1246,146 @@
     setPhotoError("");
   }
 
+  function renderRedactedCanvas(previewBox) {
+    if (!loadedIdImage || !el.idCanvas) return;
+    const ctx = el.idCanvas.getContext("2d");
+    if (!ctx) return;
+
+    const w = el.idCanvas.width;
+    const h = el.idCanvas.height;
+    const hasFilter = supportsCanvasFilter(ctx);
+    ctx.clearRect(0, 0, w, h);
+
+    if (redactionMode === "full") {
+      if (hasFilter) {
+        ctx.filter = "blur(" + blurStrength + "px)";
+        ctx.drawImage(loadedIdImage, 0, 0, w, h);
+        ctx.filter = "none";
+      } else {
+        drawBlurredImageFallback(ctx, loadedIdImage, w, h);
+      }
+    } else {
+      ctx.drawImage(loadedIdImage, 0, 0, w, h);
+      const allBoxes = previewBox ? redactionBoxes.concat([previewBox]) : redactionBoxes;
+      allBoxes.forEach((box) => {
+        const bx = Math.round(Math.min(box.x, box.x + box.w));
+        const by = Math.round(Math.min(box.y, box.y + box.h));
+        const bw = Math.round(Math.abs(box.w));
+        const bh = Math.round(Math.abs(box.h));
+        if (bw < 2 || bh < 2) return;
+
+        if (box.kind === "black-box") {
+          ctx.fillStyle = "#0B1222";
+          ctx.fillRect(bx, by, bw, bh);
+        } else {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(bx, by, bw, bh);
+          ctx.clip();
+          if (hasFilter) {
+            ctx.filter = "blur(" + blurStrength + "px)";
+            ctx.drawImage(loadedIdImage, 0, 0, w, h);
+            ctx.filter = "none";
+          } else {
+            ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+            ctx.fillRect(bx, by, bw, bh);
+          }
+          ctx.restore();
+        }
+        if (previewBox && box === previewBox) {
+          ctx.strokeStyle = "#10B981";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx, by, bw, bh);
+        }
+      });
+    }
+
+    if (el.undoBoxBtn) {
+      el.undoBoxBtn.disabled = redactionBoxes.length === 0 || redactionMode === "full";
+    }
+    if (el.photoStatus) {
+      if (redactionMode === "full") {
+        el.photoStatus.textContent = hasFilter ? "Full blur (" + blurStrength + "px)" : "Blurred (fallback)";
+      } else {
+        el.photoStatus.textContent = redactionBoxes.length + " box(es) redacted";
+      }
+      el.photoStatus.className = "status-pill status-safe";
+    }
+  }
+
   function bindPhotoBlurEvents() {
     if (!el.idPhotoInput || !el.idCanvas) return;
+
+    const modeButtons = Array.from(document.querySelectorAll(".mode-btn"));
+    const canvasWrap = el.idCanvas.parentElement;
+
+    function syncDrawingCursor() {
+      if (!canvasWrap) return;
+      canvasWrap.classList.toggle("is-drawing", redactionMode !== "full" && Boolean(loadedIdImage));
+    }
+
+    modeButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        redactionMode = btn.getAttribute("data-mode") || "full";
+        modeButtons.forEach((b) => b.classList.toggle("is-active", b === btn));
+        syncDrawingCursor();
+        renderRedactedCanvas();
+      });
+    });
+
+    if (el.blurStrengthInput && el.blurStrengthLabel) {
+      el.blurStrengthInput.addEventListener("input", () => {
+        blurStrength = Number(el.blurStrengthInput.value) || 12;
+        el.blurStrengthLabel.textContent = blurStrength + "px";
+        renderRedactedCanvas();
+      });
+    }
+
+    if (el.undoBoxBtn) {
+      el.undoBoxBtn.addEventListener("click", () => {
+        redactionBoxes.pop();
+        renderRedactedCanvas();
+      });
+    }
+
+    function getCanvasPoint(evt) {
+      const rect = el.idCanvas.getBoundingClientRect();
+      const scaleX = el.idCanvas.width / rect.width;
+      const scaleY = el.idCanvas.height / rect.height;
+      return {
+        x: (evt.clientX - rect.left) * scaleX,
+        y: (evt.clientY - rect.top) * scaleY
+      };
+    }
+
+    el.idCanvas.addEventListener("pointerdown", (evt) => {
+      if (!loadedIdImage || redactionMode === "full") return;
+      const pt = getCanvasPoint(evt);
+      activeDragBox = { x: pt.x, y: pt.y, w: 0, h: 0, kind: redactionMode };
+      if (typeof el.idCanvas.setPointerCapture === "function") {
+        el.idCanvas.setPointerCapture(evt.pointerId);
+      }
+    });
+
+    el.idCanvas.addEventListener("pointermove", (evt) => {
+      if (!activeDragBox) return;
+      const pt = getCanvasPoint(evt);
+      activeDragBox.w = pt.x - activeDragBox.x;
+      activeDragBox.h = pt.y - activeDragBox.y;
+      renderRedactedCanvas(activeDragBox);
+    });
+
+    function finishDrag() {
+      if (!activeDragBox) return;
+      if (Math.abs(activeDragBox.w) >= 6 && Math.abs(activeDragBox.h) >= 6) {
+        redactionBoxes.push(activeDragBox);
+      }
+      activeDragBox = null;
+      renderRedactedCanvas();
+    }
+
+    el.idCanvas.addEventListener("pointerup", finishDrag);
+    el.idCanvas.addEventListener("pointercancel", finishDrag);
 
     el.idPhotoInput.addEventListener("change", () => {
       setPhotoError("");
@@ -802,42 +1415,22 @@
       const img = new Image();
       img.onload = () => {
         try {
-          const ctx = el.idCanvas.getContext("2d");
-          if (!ctx) {
-            setPhotoError("Canvas 2D context is not available in this browser.");
-            return;
-          }
-
-          // Fit image cleanly inside a bounded canvas preserving aspect ratio
           const maxW = 640;
           const maxH = 380;
           const srcW = img.naturalWidth || img.width || 480;
           const srcH = img.naturalHeight || img.height || 220;
           const scale = Math.min(1, maxW / srcW, maxH / srcH);
-          const drawW = Math.max(1, Math.round(srcW * scale));
-          const drawH = Math.max(1, Math.round(srcH * scale));
-
-          el.idCanvas.width = drawW;
-          el.idCanvas.height = drawH;
-
-          const hasFilter = supportsCanvasFilter(ctx);
-          ctx.clearRect(0, 0, drawW, drawH);
-          if (hasFilter) {
-            ctx.filter = "blur(12px)";
-            ctx.drawImage(img, 0, 0, drawW, drawH);
-            ctx.filter = "none";
-          } else {
-            drawBlurredImageFallback(ctx, img, drawW, drawH);
-          }
+          el.idCanvas.width = Math.max(1, Math.round(srcW * scale));
+          el.idCanvas.height = Math.max(1, Math.round(srcH * scale));
+          loadedIdImage = img;
+          redactionBoxes = [];
+          renderRedactedCanvas();
+          syncDrawingCursor();
 
           if (el.canvasPlaceholder) el.canvasPlaceholder.hidden = true;
           if (el.downloadBlurBtn) el.downloadBlurBtn.disabled = false;
           if (el.clearPhotoBtn) el.clearPhotoBtn.disabled = false;
-          if (el.photoStatus) {
-            el.photoStatus.textContent = hasFilter ? "Blurred locally" : "Blurred (fallback)";
-            el.photoStatus.className = "status-pill status-safe";
-          }
-          announce("ID photo blurred locally in browser memory.");
+          announce("ID photo loaded locally in browser memory. EXIF metadata is stripped on PNG export.");
         } catch (_err) {
           setPhotoError("Failed to blur this image locally. Please try another file.");
         } finally {
@@ -1183,21 +1776,21 @@
               legend: { display: false },
               tooltip: {
                 backgroundColor: "#0F172A",
-                titleColor: "#F8FAFC",
-                bodyColor: "#CBD5E1",
-                borderColor: "#263349",
+                titleColor: "#FFFFFF",
+                bodyColor: "#E2E8F0",
+                borderColor: "#334155",
                 borderWidth: 1
               }
             },
             scales: {
               x: {
-                ticks: { color: "#CBD5E1", font: { size: 11 } },
+                ticks: { color: "#334155", font: { size: 12 } },
                 grid: { display: false }
               },
               y: {
                 beginAtZero: true,
-                ticks: { color: "#94A3B8", precision: 0, stepSize: 1 },
-                grid: { color: "rgba(148, 163, 184, 0.12)" }
+                ticks: { color: "#64748B", precision: 0, stepSize: 1 },
+                grid: { color: "rgba(15, 23, 42, 0.07)" }
               }
             }
           }
@@ -1216,8 +1809,8 @@
               {
                 data: values,
                 backgroundColor: colors,
-                borderColor: "#162033",
-                borderWidth: 2,
+                borderColor: "#FFFFFF",
+                borderWidth: 3,
                 hoverOffset: 6
               }
             ]
@@ -1230,17 +1823,17 @@
               legend: {
                 position: "bottom",
                 labels: {
-                  color: "#CBD5E1",
+                  color: "#334155",
                   boxWidth: 12,
                   padding: 12,
-                  font: { size: 11 }
+                  font: { size: 12 }
                 }
               },
               tooltip: {
                 backgroundColor: "#0F172A",
-                titleColor: "#F8FAFC",
-                bodyColor: "#CBD5E1",
-                borderColor: "#263349",
+                titleColor: "#FFFFFF",
+                bodyColor: "#E2E8F0",
+                borderColor: "#334155",
                 borderWidth: 1
               }
             }
@@ -2340,7 +2933,7 @@
   /* --------------------------------------------------------------------------
    * SECTION 11: APP TABS, HASH ROUTING, CHART RESIZE & CROSS-TAB TOAST
    * -------------------------------------------------------------------------- */
-  const APP_TABS = ["sandbox", "blur", "links", "github", "analytics"];
+  const APP_TABS = ["sandbox", "blur", "links", "github", "analytics", "quiz"];
   let activeTabKey = "sandbox";
   let toastTimer = null;
 
@@ -2453,6 +3046,13 @@
       }
     });
 
+    if (el.privacyNote) {
+      el.privacyNote.textContent =
+        target === "github"
+          ? "This tab contacts GitHub to read public files."
+          : "Nothing you type leaves this device.";
+    }
+
     if (target === "analytics") {
       if (tabEl.analyticsDot) tabEl.analyticsDot.hidden = true;
       resizeAnalyticsCharts();
@@ -2518,10 +3118,294 @@
     activateTab(initialTab, { updateHash: false, focusTab: false });
   }
 
+  function applyTheme(theme) {
+    const mode = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", mode);
+    if (el.themeToggleBtn) {
+      el.themeToggleBtn.textContent = mode === "dark" ? "Light mode" : "Dark mode";
+      el.themeToggleBtn.setAttribute(
+        "aria-label",
+        mode === "dark" ? "Switch to light mode" : "Switch to dark mode"
+      );
+    }
+    try {
+      window.localStorage.setItem(THEME_KEY, mode);
+    } catch (_err) {
+      // Ignore storage errors
+    }
+    const isDark = mode === "dark";
+    const tickColor = isDark ? "#C9D1D9" : "#32383F";
+    const mutedTick = isDark ? "#8B949E" : "#57606A";
+    const gridColor = isDark ? "rgba(255,255,255,0.08)" : "rgba(31,35,40,0.08)";
+    const borderCol = isDark ? "#161B22" : "#FFFFFF";
+    if (barChartInstance) {
+      barChartInstance.options.scales.x.ticks.color = tickColor;
+      barChartInstance.options.scales.y.ticks.color = mutedTick;
+      barChartInstance.options.scales.y.grid.color = gridColor;
+      barChartInstance.update();
+    }
+    if (doughnutChartInstance) {
+      doughnutChartInstance.data.datasets[0].borderColor = borderCol;
+      doughnutChartInstance.options.plugins.legend.labels.color = tickColor;
+      doughnutChartInstance.update();
+    }
+  }
+
+  function initTheme() {
+    let saved = "dark";
+    try {
+      const stored = window.localStorage.getItem(THEME_KEY);
+      if (stored === "dark" || stored === "light") saved = stored;
+    } catch (_err) {
+      saved = "dark";
+    }
+    applyTheme(saved);
+    if (el.themeToggleBtn) {
+      el.themeToggleBtn.addEventListener("click", () => {
+        const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+        applyTheme(cur === "dark" ? "light" : "dark");
+      });
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+   * SECTION 11B: ZERO-SERVER ENCRYPTED FRAGMENT SHARE (Web Crypto AES-GCM)
+   * -------------------------------------------------------------------------- */
+  function bytesToBase64Url(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function base64UrlToBytes(str) {
+    const pad = str.length % 4 === 0 ? "" : "=".repeat(4 - (str.length % 4));
+    const bin = atob(str.replace(/-/g, "+").replace(/_/g, "/") + pad);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function initEncryptedShare() {
+    const inputEl = document.getElementById("sharePlainInput");
+    const createBtn = document.getElementById("createShareLinkBtn");
+    const copyBtn = document.getElementById("copyShareLinkBtn");
+    const resultBox = document.getElementById("shareResultBox");
+    const urlOut = document.getElementById("shareUrlOutput");
+    const fb = document.getElementById("shareFeedback");
+    const recvBox = document.getElementById("decryptReceiveBox");
+    const recvOut = document.getElementById("decryptedTextOutput");
+    const copyRecvBtn = document.getElementById("copyDecryptedBtn");
+
+    let lastShareUrl = "";
+    let lastDecrypted = "";
+
+    if (createBtn && inputEl) {
+      createBtn.addEventListener("click", async () => {
+        const plain = inputEl.value;
+        if (!plain.trim()) {
+          if (fb) fb.textContent = "Write a message first before creating a link.";
+          return;
+        }
+        if (!window.crypto || !window.crypto.subtle) {
+          if (fb) fb.textContent = "Encrypted sharing requires a modern browser on https:// or localhost.";
+          return;
+        }
+        try {
+          const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+          const rawKey = new Uint8Array(await crypto.subtle.exportKey("raw", key));
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const encoded = new TextEncoder().encode(plain);
+          const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded));
+          const payload = new Uint8Array(iv.length + cipher.length);
+          payload.set(iv, 0);
+          payload.set(cipher, iv.length);
+
+          const base = window.location.href.split("#")[0];
+          lastShareUrl = base + "#safe=" + bytesToBase64Url(payload) + "&k=" + bytesToBase64Url(rawKey);
+          if (urlOut) urlOut.textContent = lastShareUrl;
+          if (resultBox) resultBox.hidden = false;
+          if (copyBtn) copyBtn.disabled = false;
+          if (fb) fb.textContent = "Encrypted with AES-256-GCM. The key never leaves the URL #fragment.";
+        } catch (_err) {
+          if (fb) fb.textContent = "Could not encrypt in this browser context.";
+        }
+      });
+    }
+
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        if (!lastShareUrl) return;
+        const ok = await copyTextSafely(lastShareUrl);
+        if (fb) fb.textContent = ok ? "Encrypted link copied." : "Copy failed — select the link manually.";
+      });
+    }
+
+    if (copyRecvBtn) {
+      copyRecvBtn.addEventListener("click", async () => {
+        if (!lastDecrypted) return;
+        const ok = await copyTextSafely(lastDecrypted);
+        if (fb) fb.textContent = ok ? "Decrypted text copied." : "Copy failed.";
+      });
+    }
+
+    // Auto-decrypt incoming #safe=...&k=... links locally
+    const hash = window.location.hash || "";
+    if (hash.startsWith("#safe=") && window.crypto && window.crypto.subtle) {
+      const params = new URLSearchParams(hash.slice(1));
+      const safeB64 = params.get("safe");
+      const keyB64 = params.get("k");
+      if (safeB64 && keyB64) {
+        (async () => {
+          try {
+            const payload = base64UrlToBytes(safeB64);
+            const rawKey = base64UrlToBytes(keyB64);
+            const iv = payload.slice(0, 12);
+            const cipher = payload.slice(12);
+            const key = await crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["decrypt"]);
+            const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipher);
+            lastDecrypted = new TextDecoder().decode(decrypted);
+            if (recvOut) recvOut.textContent = lastDecrypted;
+            if (recvBox) recvBox.hidden = false;
+            activateTab("links", { updateHash: false, focusTab: false });
+          } catch (_err) {
+            if (fb) fb.textContent = "Could not decrypt this link — it may be incomplete or corrupted.";
+            activateTab("links", { updateHash: false, focusTab: false });
+          }
+        })();
+      }
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+   * SECTION 11C: INTERACTIVE "SPOT THE LEAK" 60-SECOND CLASSROOM QUIZ
+   * -------------------------------------------------------------------------- */
+  function initQuiz() {
+    const startBtn = document.getElementById("quizStartBtn");
+    const nextBtn = document.getElementById("quizNextBtn");
+    const timerEl = document.getElementById("quizTimer");
+    const scoreEl = document.getElementById("quizScore");
+    const promptEl = document.getElementById("quizPromptText");
+    const optsEl = document.getElementById("quizOptions");
+    const expEl = document.getElementById("quizExplanation");
+    if (!startBtn || !promptEl || !optsEl) return;
+
+    const QUESTIONS = [
+      {
+        prompt: "const db = 'postgres" + "://user:" + "Campus99" + "@db.edu/app';\nconst port = 5432;",
+        options: ["Port number 5432", "Embedded password inside the database URL", "Nothing is sensitive"],
+        answer: 1,
+        why: "Connection URLs often embed real passwords between ':' and '@'. EduShield masks only the password segment."
+      },
+      {
+        prompt: "My order number is 100020003000.\nMy Aadhaar is 2341 2341 2346.",
+        options: ["Only the order number", "Both numbers are identical risk", "Only 2341 2341 2346 (passes Verhoeff checksum)"],
+        answer: 2,
+        why: "Verhoeff checksum validation catches real Aadhaar patterns while ignoring random 12-digit order numbers."
+      },
+      {
+        prompt: "Debug this JS error:\nconst config = { api_secret: 'x9K2mP7qR4tV8wZ1nB5c' };",
+        options: ["High-entropy custom secret value", "The variable name 'config'", "No leak because it doesn't start with sk-"],
+        answer: 0,
+        why: "Known prefixes aren't enough — Shannon entropy flags random-looking custom secrets inside secret-like assignments."
+      },
+      {
+        prompt: "Send my refund to student.demo@okaxis\nUse CSS @media (max-width: 768px)",
+        options: ["Only @media", "Only student.demo@okaxis (UPI handle)", "Both are emails"],
+        answer: 1,
+        why: "Indian UPI handles like @okaxis expose payment identifiers, while CSS @media rules are harmless code."
+      },
+      {
+        prompt: "I deleted my leaked GitHub token from main.js and pushed again.\nAm I safe now?",
+        options: ["Yes, it's gone from GitHub", "No — revoke/rotate the token because it's still in git history", "Only if I rename the file"],
+        answer: 1,
+        why: "Always revoke and rotate leaked keys first. Old commits keep the secret until git history is rewritten."
+      }
+    ];
+
+    let idx = 0;
+    let score = 0;
+    let secs = 60;
+    let timerId = null;
+
+    function stopTimer() {
+      if (timerId) { window.clearInterval(timerId); timerId = null; }
+    }
+
+    function updateHud() {
+      if (timerEl) timerEl.textContent = secs + "s";
+      if (scoreEl) scoreEl.textContent = "Score: " + score + " / " + QUESTIONS.length;
+    }
+
+    function renderQuestion() {
+      if (idx >= QUESTIONS.length || secs <= 0) {
+        stopTimer();
+        promptEl.textContent = "Challenge finished! You scored " + score + " out of " + QUESTIONS.length + ".";
+        optsEl.textContent = "";
+        if (expEl) { expEl.hidden = true; }
+        if (nextBtn) nextBtn.hidden = true;
+        startBtn.textContent = "Play again";
+        return;
+      }
+      const q = QUESTIONS[idx];
+      promptEl.textContent = "Q" + (idx + 1) + "/" + QUESTIONS.length + ":\n" + q.prompt;
+      optsEl.textContent = "";
+      if (expEl) { expEl.textContent = ""; expEl.hidden = true; }
+      if (nextBtn) nextBtn.hidden = true;
+
+      q.options.forEach((label, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn quiz-opt-btn";
+        b.textContent = label;
+        b.addEventListener("click", () => {
+          Array.from(optsEl.querySelectorAll("button")).forEach((x) => { x.disabled = true; });
+          if (i === q.answer) {
+            score += 1;
+            b.classList.add("is-correct");
+          } else {
+            b.classList.add("is-wrong");
+            const rightBtn = optsEl.children[q.answer];
+            if (rightBtn) rightBtn.classList.add("is-correct");
+          }
+          updateHud();
+          if (expEl) {
+            expEl.textContent = q.why;
+            expEl.hidden = false;
+          }
+          if (nextBtn) nextBtn.hidden = false;
+        });
+        optsEl.appendChild(b);
+      });
+    }
+
+    startBtn.addEventListener("click", () => {
+      stopTimer();
+      idx = 0;
+      score = 0;
+      secs = 60;
+      updateHud();
+      renderQuestion();
+      startBtn.textContent = "Restart";
+      timerId = window.setInterval(() => {
+        secs -= 1;
+        updateHud();
+        if (secs <= 0) renderQuestion();
+      }, 1000);
+    });
+
+    if (nextBtn) {
+      nextBtn.addEventListener("click", () => {
+        idx += 1;
+        renderQuestion();
+      });
+    }
+  }
+
   /* --------------------------------------------------------------------------
    * SECTION 12: INITIALIZATION
    * -------------------------------------------------------------------------- */
   function init() {
+    initTheme();
     initWifiGuard();
     bindSandboxEvents();
     bindPhotoBlurEvents();
@@ -2531,6 +3415,8 @@
     runScanNow();
     renderAnalytics();
     initTabs();
+    initEncryptedShare();
+    initQuiz();
   }
 
   if (document.readyState === "loading") {

@@ -3,9 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>EduShield: Classroom AI Privacy Guard</title>
+  <title>EduShield — Check what you're sharing before AI sees it.</title>
   <link rel="stylesheet" href="style.css" />
-  <!-- ONLY external network request: Chart.js CDN (with built-in offline CSS-bar fallback in app.js) -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous" defer></script>
   <script src="engine.js" defer></script>
   <script src="app.js" defer></script>
@@ -13,37 +12,29 @@
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <!-- 1. TOP NAVBAR (persistent across all tabs) -->
-  <header class="navbar">
-    <div class="nav-inner">
-      <div class="brand-group">
-        <a class="brand" href="#sandbox" aria-label="EduShield Home">
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-block">
+        <a class="brand" href="#sandbox">
           <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 2 4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3Z" />
             <path d="m9 12 2 2 4-4" />
           </svg>
-          <span class="brand-name">EduShield</span>
+          <span>EduShield</span>
         </a>
-        <span class="badge badge-compliant">
-          <svg class="badge-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm3.22 5.28-3.7 3.7a.75.75 0 0 1-1.06 0L4.78 8.3a.75.75 0 1 1 1.06-1.06L7 8.4l3.16-3.16a.75.75 0 1 1 1.06 1.06Z" />
-          </svg>
-          DPDP Act Compliant
-        </span>
+        <span class="tagline">Check what you're sharing before AI sees it.</span>
       </div>
-
-      <div class="nav-meta">
-        <span class="local-mode-pill" title="All detection, redaction, and analytics execute locally in this browser tab.">
-          <span class="pulse-dot" aria-hidden="true"></span>
-          Zero-Server Local Mode
-        </span>
+      <div class="header-right">
+        <span id="privacyNote" class="privacy-note">Nothing you type leaves this device.</span>
+        <button id="themeToggleBtn" type="button" class="btn btn-secondary btn-sm theme-toggle" aria-label="Switch color theme">
+          Light mode
+        </button>
       </div>
     </div>
   </header>
 
-  <!-- APP TAB BAR (sticky top on desktop, fixed bottom bar on mobile <= 768px) -->
-  <nav class="tab-nav" aria-label="EduShield tools">
-    <div class="tab-list" role="tablist" aria-label="Privacy tools">
+  <nav class="tab-nav" aria-label="Tools">
+    <div class="container tab-list" role="tablist" aria-label="Privacy tools">
       <button
         id="tab-sandbox"
         type="button"
@@ -53,14 +44,7 @@
         aria-controls="panel-sandbox"
         data-tab="sandbox"
         tabindex="0"
-      >
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 2 4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3Z" />
-          <path d="m9 12 2 2 4-4" />
-        </svg>
-        <span class="tab-label-desktop">Safe-AI Sandbox</span>
-        <span class="tab-label-mobile">Sandbox</span>
-      </button>
+      >Hide details</button>
 
       <button
         id="tab-blur"
@@ -71,16 +55,7 @@
         aria-controls="panel-blur"
         data-tab="blur"
         tabindex="-1"
-      >
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="5" width="18" height="14" rx="2" />
-          <circle cx="9" cy="11" r="2" />
-          <path d="m14 15 2-2 3 3" />
-          <path d="M5 17a4 4 0 0 1 8 0" />
-        </svg>
-        <span class="tab-label-desktop">ID Photo Blur</span>
-        <span class="tab-label-mobile">ID Blur</span>
-      </button>
+      >Blur ID</button>
 
       <button
         id="tab-links"
@@ -91,14 +66,7 @@
         aria-controls="panel-links"
         data-tab="links"
         tabindex="-1"
-      >
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-        </svg>
-        <span class="tab-label-desktop">Link Stripper</span>
-        <span class="tab-label-mobile">Links</span>
-      </button>
+      >Clean link</button>
 
       <button
         id="tab-github"
@@ -109,14 +77,7 @@
         aria-controls="panel-github"
         data-tab="github"
         tabindex="-1"
-      >
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="16 18 22 12 16 6" />
-          <polyline points="8 6 2 12 8 18" />
-        </svg>
-        <span class="tab-label-desktop">GitHub Scanner</span>
-        <span class="tab-label-mobile">GitHub</span>
-      </button>
+      >Check repo</button>
 
       <button
         id="tab-analytics"
@@ -128,173 +89,183 @@
         data-tab="analytics"
         tabindex="-1"
       >
-        <span class="tab-icon-wrap">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="20" x2="18" y2="10" />
-            <line x1="12" y1="20" x2="12" y2="4" />
-            <line x1="6" y1="20" x2="6" y2="14" />
-          </svg>
-          <span id="analyticsTabDot" class="tab-dot" hidden aria-hidden="true"></span>
-        </span>
-        <span class="tab-label-desktop">Analytics &amp; Pillars</span>
-        <span class="tab-label-mobile">Analytics</span>
+        My stats
+        <span id="analyticsTabDot" class="tab-dot" hidden aria-hidden="true"></span>
       </button>
+
+      <button
+        id="tab-quiz"
+        type="button"
+        class="tab-btn"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-quiz"
+        data-tab="quiz"
+        tabindex="-1"
+      >Spot the leak</button>
     </div>
   </nav>
 
   <main id="main-content" class="container" tabindex="-1">
-    <!-- TAB PANEL 1: SAFE-AI SANDBOX (default) -->
+    <!-- TAB 1: HIDE DETAILS (main tab) -->
     <div id="panel-sandbox" class="tab-panel is-active" role="tabpanel" aria-labelledby="tab-sandbox">
-      <section class="section" aria-labelledby="sandbox-heading">
-        <div class="hero-intro hero-neon">
-          <div class="neon-orb" aria-hidden="true">
-            <span class="neon-orb-core">AI</span>
-          </div>
-          <div class="hero-neon-copy">
-            <p class="eyebrow">EduShield Cyber Guard &middot; Classroom Privacy</p>
-            <h1 id="sandbox-heading">Live <span class="neon-accent">Safe-AI</span> Sandbox</h1>
-            <p class="lead">
-              Scrub student PII and passwords inside your browser before pasting anything into an AI tool.
-              Zero raw text ever leaves this device.
-            </p>
-          </div>
+      <section class="page-section" aria-labelledby="sandbox-heading">
+        <div class="section-intro">
+          <h1 id="sandbox-heading">Hide personal details</h1>
+          <p class="lead">
+            Paste a draft below and we'll highlight anything private before you share it with an AI tool.
+          </p>
         </div>
 
-        <div class="sandbox-grid">
-          <!-- Left Panel: Raw Prompt -->
-          <div class="card">
-            <div class="card-header-row">
-              <label for="rawInput" class="card-title-label">Student Prompt Input</label>
-              <button id="loadSampleBtn" type="button" class="btn btn-outline btn-sm">
-                Load Sample Messy Prompt
-              </button>
+        <div class="example-row" role="group" aria-label="Try an example">
+          <span class="example-label">Try an example:</span>
+          <button type="button" class="btn-quiet scenario-btn" data-scenario="debug">Python homework</button>
+          <button type="button" class="btn-quiet scenario-btn" data-scenario="resume">Resume draft</button>
+          <button type="button" class="btn-quiet scenario-btn" data-scenario="payment">Payment note</button>
+          <button type="button" class="btn-quiet scenario-btn" data-scenario="secrets">Code &amp; keys</button>
+        </div>
+
+        <div class="split-grid">
+          <!-- Left: What you typed -->
+          <div class="pane">
+            <div class="pane-head">
+              <label for="rawInput" class="pane-title">What you typed</label>
+              <button id="loadSampleBtn" type="button" class="btn-link">Use sample</button>
             </div>
-            <p id="promptHint" class="field-hint">
-              Paste a draft prompt containing roll numbers, +91 phones, emails, 12-digit IDs, or passwords.
-            </p>
             <textarea
               id="rawInput"
               name="rawInput"
-              rows="10"
-              aria-describedby="promptHint"
-              placeholder="Example: Hi, my roll no is 23B81A0501 and my email is student@college.edu..."
+              rows="9"
+              placeholder="Paste a message here, or try an example."
             ></textarea>
-            <div class="input-footer">
-              <span id="charCount" class="field-hint">0 characters</span>
-              <button id="clearPromptBtn" type="button" class="btn-link">Clear prompt</button>
+            <div class="pane-foot">
+              <span id="charCount" class="hint">0 characters</span>
+              <div class="pane-foot-actions">
+                <label class="check-label" title="Use numbered tags like [EMAIL_1] so you can put real values back later on this device.">
+                  <input id="numberedTokensToggle" type="checkbox" />
+                  <span>Numbered tags for restore</span>
+                </label>
+                <button id="clearPromptBtn" type="button" class="btn-link">Clear</button>
+              </div>
             </div>
           </div>
 
-          <!-- Right Panel: Sanitized Output + Risk Meter + Actions -->
-          <div class="card output-card">
-            <div class="card-header-row">
-              <h2 class="card-title">Sanitized Output (Safe for AI)</h2>
-              <span id="scanStatusBadge" class="status-pill status-safe">Ready</span>
+          <!-- Right: What AI will see -->
+          <div class="pane">
+            <div class="pane-head">
+              <h2 class="pane-title">What AI will see</h2>
+              <span id="scanStatusBadge" class="status-text status-low">Ready</span>
             </div>
 
             <div
               id="sanitizedOutput"
-              class="output-box is-empty"
+              class="output-area is-empty"
               role="region"
-              aria-label="Sanitized prompt output"
+              aria-label="Safe message preview"
               aria-live="off"
-            >Your masked, safe prompt will appear here automatically as you type.</div>
+            >Paste a message here, or try an example.</div>
 
-            <!-- Detected Category Token Legend -->
-            <div id="findingChips" class="finding-chips" aria-label="Current prompt findings breakdown">
-              <span class="chip-muted">No sensitive patterns detected yet.</span>
+            <div id="tokenExplainBar" class="explain-bar" hidden>
+              <div class="explain-copy">
+                <strong id="explainTokenTitle"></strong>
+                <span id="explainTokenReason" class="hint"></span>
+              </div>
+              <div class="quiet-actions">
+                <button id="ignoreTokenBtn" type="button" class="btn btn-secondary btn-sm">Keep original</button>
+                <button id="closeExplainBtn" type="button" class="btn-link">Close</button>
+              </div>
             </div>
 
-            <!-- Threat Risk Meter -->
-            <div class="risk-box">
-              <div class="risk-header">
-                <span class="risk-title">Threat Risk Meter</span>
-                <span id="riskBadge" class="risk-badge risk-low">
-                  <span id="riskIcon" aria-hidden="true">&#9679;</span>
-                  <span id="riskLabel">LOW</span>
-                </span>
+            <div id="findingChips" class="finding-list" aria-label="Items hidden">
+              <span class="hint">Nothing hidden yet.</span>
+            </div>
+
+            <div class="risk-line">
+              <div class="risk-line-top">
+                <span class="risk-word">Risk: <strong id="riskLabel" class="risk-low">Low</strong></span>
+                <span id="privacyGradeBadge" class="hint">Grade A+</span>
               </div>
               <div
                 id="riskMeter"
                 class="meter-track"
                 role="meter"
-                aria-label="Prompt leak threat level"
+                aria-label="Risk level"
                 aria-valuemin="0"
                 aria-valuemax="100"
                 aria-valuenow="8"
-                aria-valuetext="LOW risk: 0 findings detected"
+                aria-valuetext="Low risk: nothing hidden yet"
               >
                 <div id="meterFill" class="meter-fill meter-low" style="width: 8%;"></div>
               </div>
-              <p id="riskSummary" class="field-hint">
-                0 findings detected. Rule: 0 = LOW, 1&ndash;2 = MEDIUM, 3+ or any password = HIGH.
-              </p>
+              <p id="riskSummary" class="hint">Nothing private spotted yet.</p>
+              <p id="fixAdviceLine" class="advice-text" hidden></p>
             </div>
 
-            <div class="action-row">
-              <button id="copySafeBtn" type="button" class="btn btn-emerald" disabled>
-                Copy Sanitized Prompt
+            <div class="main-actions">
+              <button id="copySafeBtn" type="button" class="btn btn-primary" disabled>
+                Copy safe message
               </button>
               <button id="saveCountsBtn" type="button" class="btn btn-secondary" disabled>
-                Save Leak Counts Locally
+                Save counts
+              </button>
+              <button id="downloadAuditBtn" type="button" class="btn-link" disabled>
+                Download summary
               </button>
             </div>
             <p id="sandboxFeedback" class="feedback-line" aria-live="polite"></p>
           </div>
         </div>
-      </section>
-    </div>
 
-    <!-- TAB PANEL 2: ID PHOTO BLUR -->
-    <div id="panel-blur" class="tab-panel" role="tabpanel" aria-labelledby="tab-blur" hidden>
-      <section class="section" aria-labelledby="blur-heading">
-        <div class="hero-intro">
-          <p class="eyebrow">Local Canvas Redaction</p>
-          <h1 id="blur-heading">ID Photo Local Blur</h1>
-          <p class="lead">
-            Select a student ID card or photo to blur it right inside browser memory using HTML5 Canvas.
-            Images are never uploaded to any server.
-          </p>
-        </div>
-
-        <div class="card blur-card">
-          <div class="photo-redactor photo-redactor-standalone">
-            <div class="card-header-row">
-              <label for="idPhotoInput" class="sub-label">Upload ID Photo</label>
-              <span id="photoStatus" class="status-pill status-neutral">No image loaded</span>
+        <!-- Quiet extra tools below a hairline divider -->
+        <div class="extra-tools">
+          <div class="extra-col">
+            <div class="pane-head">
+              <h2 class="pane-title">Put details back in AI's reply</h2>
+              <div class="quiet-actions">
+                <span id="vaultTimerLabel" class="hint" hidden></span>
+                <span id="vaultStatusBadge" class="hint">0 saved on this tab</span>
+              </div>
             </div>
-            <p id="photoHint" class="field-hint">
-              Pick a PNG, JPG, or WebP image. It is blurred immediately on your device (with a pixel fallback if filters are unavailable).
+            <p class="hint">
+              Turn on <strong>Numbered tags for restore</strong> above, send the safe message, then paste the AI's reply here. Originals stay only in this tab's memory.
             </p>
-            <div class="photo-controls">
-              <input
-                id="idPhotoInput"
-                name="idPhotoInput"
-                type="file"
-                accept="image/*"
-                class="file-input"
-                aria-describedby="photoHint"
-              />
-              <button id="downloadBlurBtn" type="button" class="btn btn-emerald btn-sm" disabled>
-                Download Blurred Image
-              </button>
-              <button id="clearPhotoBtn" type="button" class="btn btn-outline btn-sm" disabled>
-                Clear
-              </button>
+            <textarea
+              id="restoreInput"
+              rows="3"
+              placeholder="Paste the AI's reply here..."
+            ></textarea>
+            <div class="quiet-actions">
+              <button id="restoreBtn" type="button" class="btn btn-secondary btn-sm">Put details back</button>
+              <button id="copyRestoredBtn" type="button" class="btn-link" disabled>Copy reply</button>
+              <button id="wipeVaultBtn" type="button" class="btn-link" disabled>Clear saved list</button>
             </div>
-            <p id="photoError" class="inline-error" role="alert" hidden></p>
-            <div class="canvas-wrap canvas-wrap-lg">
-              <canvas id="idCanvas" width="480" height="260" aria-label="Blurred student ID photo preview">
-                Canvas preview is not supported in this browser.
-              </canvas>
-              <div id="canvasPlaceholder" class="canvas-placeholder">
-                <svg class="placeholder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <rect x="3" y="5" width="18" height="14" rx="2" />
-                  <circle cx="9" cy="11" r="2" />
-                  <path d="m14 15 2-2 3 3" />
-                  <path d="M5 17a4 4 0 0 1 8 0" />
-                </svg>
-                <span>Blurred preview stays 100% in this browser</span>
+            <div id="restoredOutput" class="output-area restored-area" hidden role="region" aria-label="Restored AI reply"></div>
+            <p id="restoreFeedback" class="feedback-line" aria-live="polite"></p>
+          </div>
+
+          <div class="extra-col">
+            <div class="pane-head">
+              <h2 class="pane-title">Clean a text file</h2>
+              <span id="fileScrubBadge" class="hint">No file chosen</span>
+            </div>
+            <p class="hint">
+              Pick or drop a <code>.txt</code>, <code>.csv</code>, <code>.json</code>, <code>.env</code>, <code>.md</code>, or code file (up to 1 MB).
+            </p>
+            <div id="fileDropZone" class="drop-area">
+              <input
+                id="scrubFileInput"
+                type="file"
+                class="file-input"
+                accept=".txt,.csv,.json,.env,.md,.js,.ts,.py,.java,.html,.xml,.yml,.yaml,.log,.ini,.cfg,.properties,.php"
+              />
+              <span class="hint">or drop a file here</span>
+            </div>
+            <p id="fileScrubError" class="inline-error" role="alert" hidden></p>
+            <div id="fileScrubResult" class="file-result" hidden>
+              <p id="fileScrubSummary" class="hint"></p>
+              <div class="quiet-actions">
+                <button id="downloadScrubbedBtn" type="button" class="btn btn-secondary btn-sm">Download clean file</button>
+                <button id="clearScrubFileBtn" type="button" class="btn-link">Remove</button>
               </div>
             </div>
           </div>
@@ -302,33 +273,84 @@
       </section>
     </div>
 
-    <!-- TAB PANEL 3: LINK STRIPPER -->
-    <div id="panel-links" class="tab-panel" role="tabpanel" aria-labelledby="tab-links" hidden>
-      <section id="tracker-stripper" class="section" aria-labelledby="tracker-heading">
-        <div class="hero-intro">
-          <p class="eyebrow">Anti-Tracking Guard</p>
-          <h1 id="tracker-heading">URL Tracker Link Stripper</h1>
+    <!-- TAB 2: BLUR ID -->
+    <div id="panel-blur" class="tab-panel" role="tabpanel" aria-labelledby="tab-blur" hidden>
+      <section class="page-section" aria-labelledby="blur-heading">
+        <div class="section-intro">
+          <h1 id="blur-heading">Blur an ID photo</h1>
           <p class="lead">
-            Strip analytics and ad-tracking parameters before sharing links in classrooms or group chats.
+            Choose a photo to blur it right here on your device. Downloading as PNG also removes hidden camera details.
           </p>
         </div>
 
-        <div class="card tracker-card">
-          <div class="tracker-header">
-            <div>
-              <h2 class="section-title-sm">Clean Any Tracked Link</h2>
-              <p class="field-hint">
-                Removes <code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, <code>msclkid</code>,
-                <code>igshid</code>, <code>mc_eid</code>, <code>_ga</code>, and <code>ref</code> parameters locally.
-              </p>
+        <div class="pane narrow-pane">
+          <div class="pane-head">
+            <label for="idPhotoInput" class="pane-title">Choose a photo</label>
+            <span id="photoStatus" class="hint">No photo yet</span>
+          </div>
+          <p id="photoHint" class="hint">
+            PNG, JPG, or WebP. Pick full blur or drag boxes over the parts you want covered.
+          </p>
+          <div class="quiet-actions">
+            <input
+              id="idPhotoInput"
+              name="idPhotoInput"
+              type="file"
+              accept="image/*"
+              class="file-input"
+              aria-describedby="photoHint"
+            />
+          </div>
+          <div class="redaction-toolbar" role="group" aria-label="Blur options">
+            <div class="redaction-modes">
+              <button type="button" class="btn btn-quiet btn-sm mode-btn is-active" data-mode="full">Full blur</button>
+              <button type="button" class="btn btn-quiet btn-sm mode-btn" data-mode="blur-box">Blur box</button>
+              <button type="button" class="btn btn-quiet btn-sm mode-btn" data-mode="black-box">Cover box</button>
             </div>
-            <button id="loadSampleUrlBtn" type="button" class="btn btn-outline btn-sm">
-              Load Sample URL
+            <label class="slider-wrap" for="blurStrengthInput">
+              <span>Blur: <strong id="blurStrengthLabel">12px</strong></span>
+              <input id="blurStrengthInput" type="range" min="4" max="28" step="2" value="12" />
+            </label>
+            <button id="undoBoxBtn" type="button" class="btn-link" disabled>Undo box</button>
+          </div>
+          <p id="photoError" class="inline-error" role="alert" hidden></p>
+          <div class="canvas-wrap">
+            <canvas id="idCanvas" width="480" height="260" aria-label="Blurred photo preview">
+              Canvas preview is not supported in this browser.
+            </canvas>
+            <div id="canvasPlaceholder" class="canvas-placeholder">
+              <span>Your photo stays on this device.</span>
+            </div>
+          </div>
+          <div class="main-actions">
+            <button id="downloadBlurBtn" type="button" class="btn btn-primary" disabled>
+              Download clean PNG
+            </button>
+            <button id="clearPhotoBtn" type="button" class="btn-link" disabled>
+              Clear photo
             </button>
           </div>
+        </div>
+      </section>
+    </div>
 
-          <form id="trackerForm" class="tracker-form" novalidate>
-            <label for="trackerUrlInput" class="visually-hidden">Messy URL to clean</label>
+    <!-- TAB 3: CLEAN LINK -->
+    <div id="panel-links" class="tab-panel" role="tabpanel" aria-labelledby="tab-links" hidden>
+      <section id="tracker-stripper" class="page-section" aria-labelledby="tracker-heading">
+        <div class="section-intro">
+          <h1 id="tracker-heading">Clean a tracking link</h1>
+          <p class="lead">
+            Remove tracking tags like <code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, and <code>ref</code> before sharing a link.
+          </p>
+        </div>
+
+        <div class="pane narrow-pane">
+          <div class="pane-head">
+            <label for="trackerUrlInput" class="pane-title">Paste a link</label>
+            <button id="loadSampleUrlBtn" type="button" class="btn-link">Use sample link</button>
+          </div>
+
+          <form id="trackerForm" class="inline-form" novalidate>
             <input
               id="trackerUrlInput"
               name="trackerUrlInput"
@@ -340,53 +362,70 @@
               autocapitalize="off"
               spellcheck="false"
               aria-describedby="trackerError"
-              placeholder="https://example.edu/notes?utm_source=whatsapp&amp;fbclid=IwAR123&amp;topic=privacy"
+              placeholder="https://example.edu/notes?utm_source=whatsapp&amp;fbclid=123"
             />
-            <button id="cleanUrlBtn" type="submit" class="btn btn-emerald">Clean Link</button>
+            <button id="cleanUrlBtn" type="submit" class="btn btn-primary">Clean link</button>
           </form>
 
           <p id="trackerError" class="inline-error" role="alert" hidden></p>
 
-          <div id="trackerResult" class="tracker-result" hidden>
-            <div class="tracker-result-meta">
-              <span id="trackerCountBadge" class="status-pill status-safe">0 trackers removed</span>
-              <span id="trackerRemovedList" class="field-hint"></span>
+          <div id="trackerResult" class="file-result" hidden>
+            <div class="pane-head">
+              <span id="trackerCountBadge" class="status-text status-low">0 trackers removed</span>
+              <span id="trackerRemovedList" class="hint"></span>
             </div>
             <div class="tracker-output-row">
               <code id="cleanedUrlOutput" class="cleaned-url-box"></code>
-              <button id="copyUrlBtn" type="button" class="btn btn-secondary btn-sm">
-                Copy Clean Link
-              </button>
+              <button id="copyUrlBtn" type="button" class="btn btn-secondary btn-sm">Copy link</button>
             </div>
           </div>
+        </div>
+
+        <!-- Zero-Server Encrypted Fragment Share (Web Crypto AES-GCM) -->
+        <div class="pane narrow-pane share-pane">
+          <div class="pane-head">
+            <h2 class="pane-title">Encrypted share link (zero-server)</h2>
+            <span class="hint">AES-GCM 256-bit in URL #hash</span>
+          </div>
+          <p class="hint">
+            Encrypt a note right in your browser. The key stays inside the <code>#</code> URL fragment, which browsers never send to servers.
+          </p>
+          <textarea
+            id="sharePlainInput"
+            rows="3"
+            placeholder="Write a safe note or paste your sanitized message to share privately..."
+          ></textarea>
+          <div class="main-actions">
+            <button id="createShareLinkBtn" type="button" class="btn btn-primary btn-sm">Create encrypted link</button>
+            <button id="copyShareLinkBtn" type="button" class="btn btn-secondary btn-sm" disabled>Copy link</button>
+          </div>
+          <div id="shareResultBox" class="file-result" hidden>
+            <code id="shareUrlOutput" class="cleaned-url-box"></code>
+          </div>
+          <div id="decryptReceiveBox" class="file-result" hidden>
+            <div class="pane-head">
+              <span class="status-text status-low">Decrypted locally in your browser</span>
+              <button id="copyDecryptedBtn" type="button" class="btn-link">Copy text</button>
+            </div>
+            <div id="decryptedTextOutput" class="output-area restored-area"></div>
+          </div>
+          <p id="shareFeedback" class="feedback-line" aria-live="polite"></p>
         </div>
       </section>
     </div>
 
-    <!-- TAB PANEL 4: GITHUB SCANNER -->
+    <!-- TAB 4: CHECK REPO -->
     <div id="panel-github" class="tab-panel" role="tabpanel" aria-labelledby="tab-github" hidden>
-      <section id="ghScannerSection" class="section" aria-labelledby="ghHeading">
-        <div class="hero-intro">
-          <p class="eyebrow">Zero-Backend Code Audit</p>
-          <h1 id="ghHeading">GitHub Repo Privacy &amp; Secret Scanner</h1>
+      <section id="ghScannerSection" class="page-section" aria-labelledby="ghHeading">
+        <div class="section-intro">
+          <h1 id="ghHeading">Check a public GitHub repo</h1>
           <p class="lead">
-            Scan up to 12 text/code files from a public GitHub repository right in your browser for leaked tokens,
-            keys, passwords, and personal data.
+            This tab contacts GitHub to read up to 12 small text or code files and check for leaked keys, passwords, or personal details.
           </p>
         </div>
 
-        <div class="card gh-card">
-          <div class="gh-header">
-            <div>
-              <h2 class="gh-title">Repository Scanner</h2>
-              <p class="field-hint gh-subtitle">
-                Scans stay running even if you switch tabs while fetching completes.
-              </p>
-            </div>
-            <span class="status-pill status-neutral">Public repos only</span>
-          </div>
-
-          <form id="ghScanForm" class="gh-form" novalidate>
+        <div class="pane">
+          <form id="ghScanForm" class="inline-form" novalidate>
             <label for="ghRepoInput" class="visually-hidden">Public GitHub repository URL</label>
             <input
               id="ghRepoInput"
@@ -401,228 +440,165 @@
               aria-describedby="ghPermissionNote ghError"
               placeholder="https://github.com/username/repo"
             />
-            <button id="ghScanBtn" type="submit" class="btn btn-emerald">Scan Repository</button>
-            <button id="ghDemoBtn" type="button" class="btn btn-outline">Load Demo Sample</button>
+            <button id="ghScanBtn" type="submit" class="btn btn-primary">Check repo</button>
+            <button id="ghDemoBtn" type="button" class="btn btn-secondary">Try demo</button>
           </form>
 
-          <p id="ghPermissionNote" class="gh-permission-note">
-            Only scan repositories you own or have permission to check. Public repos only.
-          </p>
-
-          <p id="ghProgress" class="gh-progress" aria-live="polite" hidden></p>
-          <p id="ghNotice" class="gh-notice" hidden></p>
+          <p id="ghPermissionNote" class="hint">Only check repositories you own or have permission to review. Public repos only.</p>
+          <p id="ghProgress" class="hint" aria-live="polite" hidden></p>
+          <p id="ghNotice" class="advice-text" hidden></p>
           <p id="ghError" class="inline-error" role="alert" hidden></p>
 
-          <!-- Scan Results -->
           <div id="ghResults" class="gh-results" hidden>
             <div class="gh-summary-bar">
               <div class="gh-summary-stats">
-                <span id="ghDemoBadge" class="gh-demo-badge" hidden>Simulated demo data</span>
-                <span class="gh-stat">Files scanned: <strong id="ghFilesCount">0</strong></span>
-                <span class="gh-stat">Issues found: <strong id="ghIssuesCount">0</strong></span>
-                <span id="ghRiskBadge" class="risk-badge risk-low">
-                  <span id="ghRiskIcon" aria-hidden="true">&#9679;</span>
-                  <span id="ghRiskLabel">LOW</span>
+                <span id="ghDemoBadge" class="hint" hidden>Demo data</span>
+                <span class="gh-stat">Files checked: <strong id="ghFilesCount">0</strong></span>
+                <span class="gh-stat">Things found: <strong id="ghIssuesCount">0</strong></span>
+                <span id="ghRiskBadge" class="risk-word">
+                  <span id="ghRiskIcon" hidden aria-hidden="true"></span>
+                  <span id="ghRiskLabel" class="risk-low">Low</span>
                 </span>
               </div>
-              <div class="gh-summary-actions">
-                <button id="ghFixGuideBtn" type="button" class="btn btn-outline btn-sm" aria-expanded="false" aria-controls="ghFixGuidePanel">
-                  Fix Guide &amp; Safe Copy
+              <div class="quiet-actions">
+                <button id="ghFixGuideBtn" type="button" class="btn-link" aria-expanded="false" aria-controls="ghFixGuidePanel">
+                  How to fix
                 </button>
                 <button id="ghCopyReportBtn" type="button" class="btn btn-secondary btn-sm">
-                  Copy Safe Report
+                  Copy summary
                 </button>
               </div>
             </div>
 
-            <p id="ghActionFeedback" class="feedback-line gh-feedback" aria-live="polite"></p>
+            <p id="ghActionFeedback" class="feedback-line" aria-live="polite"></p>
 
-            <!-- Collapsible Remediation Checklist -->
             <div id="ghFixGuidePanel" class="gh-fix-guide" hidden>
-              <h3 class="gh-fix-title">Remediation Checklist (Do In This Order)</h3>
+              <h2 class="pane-title">How to fix a leaked secret</h2>
               <ol class="gh-fix-list">
-                <li>
-                  <strong>Revoke and rotate every exposed key or password FIRST</strong> — removing a secret from a file
-                  does not remove it from git history.
-                </li>
-                <li>
-                  Replace hardcoded values with environment variables (for example,
-                  <code>process.env.API_KEY</code> or <code>os.environ["API_KEY"]</code>).
-                </li>
-                <li>
-                  Add <code>.env</code> and <code>.env.local</code> to <code>.gitignore</code> so secrets are not
-                  committed again.
-                </li>
-                <li>
-                  Remove secrets from git history using <code>git filter-repo</code> or
-                  <strong>BFG Repo-Cleaner</strong>, then force-push with team coordination.
-                </li>
-                <li>Re-scan the repository here to confirm zero leaks remain.</li>
+                <li><strong>Replace or revoke the key first.</strong> Deleting it from a file leaves it in git history.</li>
+                <li>Load secrets from environment variables (like <code>process.env.API_KEY</code>).</li>
+                <li>Add <code>.env</code> and <code>.env.local</code> to <code>.gitignore</code>.</li>
+                <li>Clean old commits with <code>git filter-repo</code> or BFG Repo-Cleaner.</li>
+                <li>Run this check again to be sure nothing is left.</li>
               </ol>
             </div>
 
-            <!-- Clean state (0 issues) -->
-            <div id="ghCleanBanner" class="gh-clean-banner" hidden>
-              <span class="gh-clean-icon" aria-hidden="true">&#10003;</span>
-              <span>No leaks found in the scanned files.</span>
+            <div id="ghCleanBanner" class="file-result" hidden>
+              <span>Looks clean — nothing sensitive found in the checked files.</span>
             </div>
 
-            <!-- Findings grouped by file -->
             <div id="ghFindingsContainer" class="gh-findings-list"></div>
           </div>
         </div>
       </section>
     </div>
 
-    <!-- TAB PANEL 5: ANALYTICS & PILLARS -->
+    <!-- TAB 5: MY STATS -->
     <div id="panel-analytics" class="tab-panel" role="tabpanel" aria-labelledby="tab-analytics" hidden>
-      <!-- 5-Pillar Protection Cards -->
-      <section class="section" aria-labelledby="pillars-heading">
-        <div class="hero-intro">
-          <p class="eyebrow">Privacy Architecture &amp; Telemetry</p>
-          <h1 id="pillars-heading">Analytics &amp; 5-Pillar Protection</h1>
-          <p class="lead">
-            Review active classroom safeguards and anonymized integer leak counts stored locally in your browser.
-          </p>
-        </div>
-
-        <div class="pillars-grid">
-          <article class="pillar-card">
-            <div class="pillar-top">
-              <span class="pillar-num" aria-hidden="true">01</span>
-              <span class="active-badge">ACTIVE</span>
+      <section class="page-section" aria-labelledby="analytics-heading">
+        <div class="section-intro">
+          <div class="pane-head">
+            <div>
+              <h1 id="analytics-heading">My stats</h1>
+              <p class="lead">
+                Saved only as numbers on this device. Your actual messages are never stored.
+              </p>
             </div>
-            <h3>Threat Modeling</h3>
-            <p>Live risk meter classifies every prompt as LOW, MEDIUM, or HIGH before sharing.</p>
-          </article>
-
-          <article class="pillar-card">
-            <div class="pillar-top">
-              <span class="pillar-num" aria-hidden="true">02</span>
-              <span class="active-badge">ACTIVE</span>
+            <div class="analytics-controls">
+              <span class="total-stat">Total hidden: <strong id="totalPreventedCount">0</strong></span>
+              <button id="resetCountsBtn" type="button" class="btn-link">Reset counts</button>
             </div>
-            <h3>Tracker Link Stripper</h3>
-            <p>
-              Strips tracking tags from links before class sharing.
-              <a class="inline-link" href="#links">Open tool &rarr;</a>
-            </p>
-          </article>
-
-          <article class="pillar-card">
-            <div class="pillar-top">
-              <span class="pillar-num" aria-hidden="true">03</span>
-              <span class="active-badge">ACTIVE</span>
-            </div>
-            <h3>Local Tokenization</h3>
-            <p>Sensitive fields are replaced with safe mask tokens purely inside browser memory.</p>
-          </article>
-
-          <article class="pillar-card">
-            <div class="pillar-top">
-              <span class="pillar-num" aria-hidden="true">04</span>
-              <span class="active-badge">ACTIVE</span>
-            </div>
-            <h3>Open Wi-Fi Guard</h3>
-            <p>Monitors connection protocol to warn students on insecure public networks.</p>
-            <p id="wifiStatus" class="pillar-live-line"></p>
-          </article>
-
-          <article class="pillar-card">
-            <div class="pillar-top">
-              <span class="pillar-num" aria-hidden="true">05</span>
-              <span class="active-badge">ACTIVE</span>
-            </div>
-            <h3>Password Leak Guard</h3>
-            <p>Flags plain-text password phrases immediately and elevates threat risk to HIGH.</p>
-            <p id="passwordSessionStatus" class="pillar-live-line status-safe-text">
-              0 passwords blocked this session
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <!-- Anonymized Local Analytics -->
-      <section class="section" aria-labelledby="analytics-heading">
-        <div class="section-header row-between">
-          <div>
-            <h2 id="analytics-heading">Anonymized Local Analytics</h2>
-            <p class="section-subtitle">
-              Stores only integer counts in <code>localStorage</code> under <code>edushield_counts</code>.
-              Zero raw or sanitized text is ever persisted.
-            </p>
-          </div>
-          <div class="analytics-controls">
-            <span class="total-stat">Total prevented: <strong id="totalPreventedCount">0</strong></span>
-            <button id="resetCountsBtn" type="button" class="btn btn-danger-outline btn-sm">
-              Reset Counts
-            </button>
           </div>
         </div>
 
-        <p id="storageNotice" class="storage-notice" hidden></p>
-        <p id="chartFallbackNotice" class="storage-notice" hidden></p>
+        <p id="storageNotice" class="advice-text" hidden></p>
+        <p id="chartFallbackNotice" class="advice-text" hidden></p>
 
-        <div class="charts-grid">
-          <div class="card">
-            <div class="card-header-row">
-              <h3 class="card-title">Prevented Leaks by Category</h3>
-              <span class="field-hint">Bar chart</span>
-            </div>
+        <div class="split-grid">
+          <div class="pane">
+            <h2 class="pane-title">Hidden by type</h2>
             <div class="chart-wrap">
-              <canvas id="barChart" aria-label="Bar chart of prevented leaks by category"></canvas>
+              <canvas id="barChart" aria-label="Bar chart of hidden items by type"></canvas>
               <div id="barFallback" class="chart-fallback" hidden></div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header-row">
-              <h3 class="card-title">Share of Prevented Leaks</h3>
-              <span class="field-hint">Doughnut chart</span>
-            </div>
+          <div class="pane">
+            <h2 class="pane-title">Share of hidden items</h2>
             <div class="chart-wrap">
-              <canvas id="doughnutChart" aria-label="Doughnut chart showing share of prevented leaks"></canvas>
+              <canvas id="doughnutChart" aria-label="Doughnut chart showing share of hidden items"></canvas>
               <div id="doughnutEmpty" class="chart-empty-state" hidden>
-                No saved counts yet. Save a scanned prompt, clean a link, or run a repo scan to populate this chart.
+                Nothing saved yet. Hide details, clean a link, or check a repo to see your counts here.
               </div>
               <div id="doughnutFallback" class="chart-fallback" hidden></div>
             </div>
+          </div>
+        </div>
+
+        <div class="notes-grid">
+          <div class="note-item">
+            <h3>Connection check</h3>
+            <p id="wifiStatus" class="hint"></p>
+          </div>
+          <div class="note-item">
+            <h3>Passwords this visit</h3>
+            <p id="passwordSessionStatus" class="hint">0 passwords blocked this session</p>
+          </div>
+        </div>
+      </section>
+    </div>
+    <!-- TAB 6: SPOT THE LEAK QUIZ -->
+    <div id="panel-quiz" class="tab-panel" role="tabpanel" aria-labelledby="tab-quiz" hidden>
+      <section class="page-section" aria-labelledby="quiz-heading">
+        <div class="section-intro">
+          <div class="pane-head">
+            <div>
+              <h1 id="quiz-heading">Spot the leak</h1>
+              <p class="lead">
+                Practice spotting hidden passwords, Indian IDs, and API keys before they reach an AI tool. 60-second challenge.
+              </p>
+            </div>
+            <div class="quiet-actions">
+              <span id="quizTimer" class="status-text status-low">60s</span>
+              <span id="quizScore" class="hint">Score: 0 / 5</span>
+              <button id="quizStartBtn" type="button" class="btn btn-primary btn-sm">Start quiz</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="quizCard" class="pane narrow-pane">
+          <p id="quizPromptText" class="quiz-prompt">Press <strong>Start quiz</strong> to begin a 5-question classroom challenge.</p>
+          <div id="quizOptions" class="quiz-options"></div>
+          <p id="quizExplanation" class="advice-text" hidden></p>
+          <div class="main-actions">
+            <button id="quizNextBtn" type="button" class="btn btn-secondary btn-sm" hidden>Next question</button>
           </div>
         </div>
       </section>
     </div>
   </main>
 
-  <!-- FOOTER (compact, persistent across all tabs) -->
-  <footer class="footer">
-    <div class="container footer-inner">
-      <p class="dpdp-line">
-        <strong>DPDP Act Alignment:</strong>
-        Data minimisation (local masking) &middot;
-        Purpose limitation (no text stored) &middot;
-        Storage limitation (integer counts only, user-resettable).
-      </p>
-      <p class="footer-note">All processing happens in your browser. No data is sent anywhere.</p>
+  <footer class="site-footer">
+    <div class="container">
+      <p class="footer-note">Built to follow India's DPDP Act ideas: keep only what's needed, don't store personal text, and let you reset anytime.</p>
     </div>
   </footer>
 
-  <!-- Cross-tab toast notification (built safely via textContent in app.js) -->
   <div id="appToast" class="app-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 
-  <!-- Native accessible confirmation modal for Reset Counts (falls back to window.confirm in app.js) -->
   <dialog id="resetDialog" class="confirm-dialog" aria-labelledby="resetDialogTitle" aria-describedby="resetDialogDesc">
     <div class="dialog-body">
-      <h2 id="resetDialogTitle" class="dialog-title">Reset local leak counts?</h2>
+      <h2 id="resetDialogTitle" class="dialog-title">Reset your counts?</h2>
       <p id="resetDialogDesc" class="dialog-desc">
-        This will set all stored integer counts (Email, Phone, Roll No, ID, Password, Trackers, Secrets) back to 0.
+        This sets every saved count on this device back to zero.
       </p>
       <div class="dialog-actions">
-        <button id="cancelResetBtn" type="button" class="btn btn-outline">Cancel</button>
-        <button id="confirmResetBtn" type="button" class="btn btn-danger">Reset to Zero</button>
+        <button id="cancelResetBtn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+        <button id="confirmResetBtn" type="button" class="btn btn-danger btn-sm">Reset to zero</button>
       </div>
     </div>
   </dialog>
 
-  <!-- Single centralized polite live region for screen-reader status notifications -->
   <div id="srAnnouncer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 </body>
 </html>
