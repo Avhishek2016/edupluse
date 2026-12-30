@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>EduShield: Classroom AI Privacy Guard</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- ONLY external network request: Chart.js CDN (with built-in offline CSS-bar fallback in app.js) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <!-- 1. TOP NAVBAR (persistent across all tabs) -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <div class="brand-group">
+        <a class="brand" href="#sandbox" aria-label="EduShield Home">
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2 4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3Z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+          <span class="brand-name">EduShield</span>
+        </a>
+        <span class="badge badge-compliant">
+          <svg class="badge-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm3.22 5.28-3.7 3.7a.75.75 0 0 1-1.06 0L4.78 8.3a.75.75 0 1 1 1.06-1.06L7 8.4l3.16-3.16a.75.75 0 1 1 1.06 1.06Z" />
+          </svg>
+          DPDP Act Compliant
+        </span>
+      </div>
+
+      <div class="nav-meta">
+        <span class="local-mode-pill" title="All detection, redaction, and analytics execute locally in this browser tab.">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          Zero-Server Local Mode
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- APP TAB BAR (sticky top on desktop, fixed bottom bar on mobile <= 768px) -->
+  <nav class="tab-nav" aria-label="EduShield tools">
+    <div class="tab-list" role="tablist" aria-label="Privacy tools">
+      <button
+        id="tab-sandbox"
+        type="button"
+        class="tab-btn is-active"
+        role="tab"
+        aria-selected="true"
+        aria-controls="panel-sandbox"
+        data-tab="sandbox"
+        tabindex="0"
+      >
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2 4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3Z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+        <span class="tab-label-desktop">Safe-AI Sandbox</span>
+        <span class="tab-label-mobile">Sandbox</span>
+      </button>
+
+      <button
+        id="tab-blur"
+        type="button"
+        class="tab-btn"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-blur"
+        data-tab="blur"
+        tabindex="-1"
+      >
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <circle cx="9" cy="11" r="2" />
+          <path d="m14 15 2-2 3 3" />
+          <path d="M5 17a4 4 0 0 1 8 0" />
+        </svg>
+        <span class="tab-label-desktop">ID Photo Blur</span>
+        <span class="tab-label-mobile">ID Blur</span>
+      </button>
+
+      <button
+        id="tab-links"
+        type="button"
+        class="tab-btn"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-links"
+        data-tab="links"
+        tabindex="-1"
+      >
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        </svg>
+        <span class="tab-label-desktop">Link Stripper</span>
+        <span class="tab-label-mobile">Links</span>
+      </button>
+
+      <button
+        id="tab-github"
+        type="button"
+        class="tab-btn"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-github"
+        data-tab="github"
+        tabindex="-1"
+      >
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="16 18 22 12 16 6" />
+          <polyline points="8 6 2 12 8 18" />
+        </svg>
+        <span class="tab-label-desktop">GitHub Scanner</span>
+        <span class="tab-label-mobile">GitHub</span>
+      </button>
+
+      <button
+        id="tab-analytics"
+        type="button"
+        class="tab-btn"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-analytics"
+        data-tab="analytics"
+        tabindex="-1"
+      >
+        <span class="tab-icon-wrap">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="20" x2="18" y2="10" />
+            <line x1="12" y1="20" x2="12" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="14" />
+          </svg>
+          <span id="analyticsTabDot" class="tab-dot" hidden aria-hidden="true"></span>
+        </span>
+        <span class="tab-label-desktop">Analytics &amp; Pillars</span>
+        <span class="tab-label-mobile">Analytics</span>
+      </button>
+    </div>
+  </nav>
+
+  <main id="main-content" class="container" tabindex="-1">
+    <!-- TAB PANEL 1: SAFE-AI SANDBOX (default) -->
+    <div id="panel-sandbox" class="tab-panel is-active" role="tabpanel" aria-labelledby="tab-sandbox">
+      <section class="section" aria-labelledby="sandbox-heading">
+        <div class="hero-intro hero-neon">
+          <div class="neon-orb" aria-hidden="true">
+            <span class="neon-orb-core">AI</span>
+          </div>
+          <div class="hero-neon-copy">
+            <p class="eyebrow">EduShield Cyber Guard &middot; Classroom Privacy</p>
+            <h1 id="sandbox-heading">Live <span class="neon-accent">Safe-AI</span> Sandbox</h1>
+            <p class="lead">
+              Scrub student PII and passwords inside your browser before pasting anything into an AI tool.
+              Zero raw text ever leaves this device.
+            </p>
+          </div>
+        </div>
+
+        <div class="sandbox-grid">
+          <!-- Left Panel: Raw Prompt -->
+          <div class="card">
+            <div class="card-header-row">
+              <label for="rawInput" class="card-title-label">Student Prompt Input</label>
+              <button id="loadSampleBtn" type="button" class="btn btn-outline btn-sm">
+                Load Sample Messy Prompt
+              </button>
+            </div>
+            <p id="promptHint" class="field-hint">
+              Paste a draft prompt containing roll numbers, +91 phones, emails, 12-digit IDs, or passwords.
+            </p>
+            <textarea
+              id="rawInput"
+              name="rawInput"
+              rows="10"
+              aria-describedby="promptHint"
+              placeholder="Example: Hi, my roll no is 23B81A0501 and my email is student@college.edu..."
+            ></textarea>
+            <div class="input-footer">
+              <span id="charCount" class="field-hint">0 characters</span>
+              <button id="clearPromptBtn" type="button" class="btn-link">Clear prompt</button>
+            </div>
+          </div>
+
+          <!-- Right Panel: Sanitized Output + Risk Meter + Actions -->
+          <div class="card output-card">
+            <div class="card-header-row">
+              <h2 class="card-title">Sanitized Output (Safe for AI)</h2>
+              <span id="scanStatusBadge" class="status-pill status-safe">Ready</span>
+            </div>
+
+            <div
+              id="sanitizedOutput"
+              class="output-box is-empty"
+              role="region"
+              aria-label="Sanitized prompt output"
+              aria-live="off"
+            >Your masked, safe prompt will appear here automatically as you type.</div>
+
+            <!-- Detected Category Token Legend -->
+            <div id="findingChips" class="finding-chips" aria-label="Current prompt findings breakdown">
+              <span class="chip-muted">No sensitive patterns detected yet.</span>
+            </div>
+
+            <!-- Threat Risk Meter -->
+            <div class="risk-box">
+              <div class="risk-header">
+                <span class="risk-title">Threat Risk Meter</span>
+                <span id="riskBadge" class="risk-badge risk-low">
+                  <span id="riskIcon" aria-hidden="true">&#9679;</span>
+                  <span id="riskLabel">LOW</span>
+                </span>
+              </div>
+              <div
+                id="riskMeter"
+                class="meter-track"
+                role="meter"
+                aria-label="Prompt leak threat level"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="8"
+                aria-valuetext="LOW risk: 0 findings detected"
+              >
+                <div id="meterFill" class="meter-fill meter-low" style="width: 8%;"></div>
+              </div>
+              <p id="riskSummary" class="field-hint">
+                0 findings detected. Rule: 0 = LOW, 1&ndash;2 = MEDIUM, 3+ or any password = HIGH.
+              </p>
+            </div>
+
+            <div class="action-row">
+              <button id="copySafeBtn" type="button" class="btn btn-emerald" disabled>
+                Copy Sanitized Prompt
+              </button>
+              <button id="saveCountsBtn" type="button" class="btn btn-secondary" disabled>
+                Save Leak Counts Locally
+              </button>
+            </div>
+            <p id="sandboxFeedback" class="feedback-line" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB PANEL 2: ID PHOTO BLUR -->
+    <div id="panel-blur" class="tab-panel" role="tabpanel" aria-labelledby="tab-blur" hidden>
+      <section class="section" aria-labelledby="blur-heading">
+        <div class="hero-intro">
+          <p class="eyebrow">Local Canvas Redaction</p>
+          <h1 id="blur-heading">ID Photo Local Blur</h1>
+          <p class="lead">
+            Select a student ID card or photo to blur it right inside browser memory using HTML5 Canvas.
+            Images are never uploaded to any server.
+          </p>
+        </div>
+
+        <div class="card blur-card">
+          <div class="photo-redactor photo-redactor-standalone">
+            <div class="card-header-row">
+              <label for="idPhotoInput" class="sub-label">Upload ID Photo</label>
+              <span id="photoStatus" class="status-pill status-neutral">No image loaded</span>
+            </div>
+            <p id="photoHint" class="field-hint">
+              Pick a PNG, JPG, or WebP image. It is blurred immediately on your device (with a pixel fallback if filters are unavailable).
+            </p>
+            <div class="photo-controls">
+              <input
+                id="idPhotoInput"
+                name="idPhotoInput"
+                type="file"
+                accept="image/*"
+                class="file-input"
+                aria-describedby="photoHint"
+              />
+              <button id="downloadBlurBtn" type="button" class="btn btn-emerald btn-sm" disabled>
+                Download Blurred Image
+              </button>
+              <button id="clearPhotoBtn" type="button" class="btn btn-outline btn-sm" disabled>
+                Clear
+              </button>
+            </div>
+            <p id="photoError" class="inline-error" role="alert" hidden></p>
+            <div class="canvas-wrap canvas-wrap-lg">
+              <canvas id="idCanvas" width="480" height="260" aria-label="Blurred student ID photo preview">
+                Canvas preview is not supported in this browser.
+              </canvas>
+              <div id="canvasPlaceholder" class="canvas-placeholder">
+                <svg class="placeholder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="2" />
+                  <circle cx="9" cy="11" r="2" />
+                  <path d="m14 15 2-2 3 3" />
+                  <path d="M5 17a4 4 0 0 1 8 0" />
+                </svg>
+                <span>Blurred preview stays 100% in this browser</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB PANEL 3: LINK STRIPPER -->
+    <div id="panel-links" class="tab-panel" role="tabpanel" aria-labelledby="tab-links" hidden>
+      <section id="tracker-stripper" class="section" aria-labelledby="tracker-heading">
+        <div class="hero-intro">
+          <p class="eyebrow">Anti-Tracking Guard</p>
+          <h1 id="tracker-heading">URL Tracker Link Stripper</h1>
+          <p class="lead">
+            Strip analytics and ad-tracking parameters before sharing links in classrooms or group chats.
+          </p>
+        </div>
+
+        <div class="card tracker-card">
+          <div class="tracker-header">
+            <div>
+              <h2 class="section-title-sm">Clean Any Tracked Link</h2>
+              <p class="field-hint">
+                Removes <code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, <code>msclkid</code>,
+                <code>igshid</code>, <code>mc_eid</code>, <code>_ga</code>, and <code>ref</code> parameters locally.
+              </p>
+            </div>
+            <button id="loadSampleUrlBtn" type="button" class="btn btn-outline btn-sm">
+              Load Sample URL
+            </button>
+          </div>
+
+          <form id="trackerForm" class="tracker-form" novalidate>
+            <label for="trackerUrlInput" class="visually-hidden">Messy URL to clean</label>
+            <input
+              id="trackerUrlInput"
+              name="trackerUrlInput"
+              type="text"
+              class="text-input"
+              inputmode="url"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-describedby="trackerError"
+              placeholder="https://example.edu/notes?utm_source=whatsapp&amp;fbclid=IwAR123&amp;topic=privacy"
+            />
+            <button id="cleanUrlBtn" type="submit" class="btn btn-emerald">Clean Link</button>
+          </form>
+
+          <p id="trackerError" class="inline-error" role="alert" hidden></p>
+
+          <div id="trackerResult" class="tracker-result" hidden>
+            <div class="tracker-result-meta">
+              <span id="trackerCountBadge" class="status-pill status-safe">0 trackers removed</span>
+              <span id="trackerRemovedList" class="field-hint"></span>
+            </div>
+            <div class="tracker-output-row">
+              <code id="cleanedUrlOutput" class="cleaned-url-box"></code>
+              <button id="copyUrlBtn" type="button" class="btn btn-secondary btn-sm">
+                Copy Clean Link
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB PANEL 4: GITHUB SCANNER -->
+    <div id="panel-github" class="tab-panel" role="tabpanel" aria-labelledby="tab-github" hidden>
+      <section id="ghScannerSection" class="section" aria-labelledby="ghHeading">
+        <div class="hero-intro">
+          <p class="eyebrow">Zero-Backend Code Audit</p>
+          <h1 id="ghHeading">GitHub Repo Privacy &amp; Secret Scanner</h1>
+          <p class="lead">
+            Scan up to 12 text/code files from a public GitHub repository right in your browser for leaked tokens,
+            keys, passwords, and personal data.
+          </p>
+        </div>
+
+        <div class="card gh-card">
+          <div class="gh-header">
+            <div>
+              <h2 class="gh-title">Repository Scanner</h2>
+              <p class="field-hint gh-subtitle">
+                Scans stay running even if you switch tabs while fetching completes.
+              </p>
+            </div>
+            <span class="status-pill status-neutral">Public repos only</span>
+          </div>
+
+          <form id="ghScanForm" class="gh-form" novalidate>
+            <label for="ghRepoInput" class="visually-hidden">Public GitHub repository URL</label>
+            <input
+              id="ghRepoInput"
+              name="ghRepoInput"
+              type="text"
+              class="text-input"
+              inputmode="url"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-describedby="ghPermissionNote ghError"
+              placeholder="https://github.com/username/repo"
+            />
+            <button id="ghScanBtn" type="submit" class="btn btn-emerald">Scan Repository</button>
+            <button id="ghDemoBtn" type="button" class="btn btn-outline">Load Demo Sample</button>
+          </form>
+
+          <p id="ghPermissionNote" class="gh-permission-note">
+            Only scan repositories you own or have permission to check. Public repos only.
+          </p>
+
+          <p id="ghProgress" class="gh-progress" aria-live="polite" hidden></p>
+          <p id="ghNotice" class="gh-notice" hidden></p>
+          <p id="ghError" class="inline-error" role="alert" hidden></p>
+
+          <!-- Scan Results -->
+          <div id="ghResults" class="gh-results" hidden>
+            <div class="gh-summary-bar">
+              <div class="gh-summary-stats">
+                <span id="ghDemoBadge" class="gh-demo-badge" hidden>Simulated demo data</span>
+                <span class="gh-stat">Files scanned: <strong id="ghFilesCount">0</strong></span>
+                <span class="gh-stat">Issues found: <strong id="ghIssuesCount">0</strong></span>
+                <span id="ghRiskBadge" class="risk-badge risk-low">
+                  <span id="ghRiskIcon" aria-hidden="true">&#9679;</span>
+                  <span id="ghRiskLabel">LOW</span>
+                </span>
+              </div>
+              <div class="gh-summary-actions">
+                <button id="ghFixGuideBtn" type="button" class="btn btn-outline btn-sm" aria-expanded="false" aria-controls="ghFixGuidePanel">
+                  Fix Guide &amp; Safe Copy
+                </button>
+                <button id="ghCopyReportBtn" type="button" class="btn btn-secondary btn-sm">
+                  Copy Safe Report
+                </button>
+              </div>
+            </div>
+
+            <p id="ghActionFeedback" class="feedback-line gh-feedback" aria-live="polite"></p>
+
+            <!-- Collapsible Remediation Checklist -->
+            <div id="ghFixGuidePanel" class="gh-fix-guide" hidden>
+              <h3 class="gh-fix-title">Remediation Checklist (Do In This Order)</h3>
+              <ol class="gh-fix-list">
+                <li>
+                  <strong>Revoke and rotate every exposed key or password FIRST</strong> — removing a secret from a file
+                  does not remove it from git history.
+                </li>
+                <li>
+                  Replace hardcoded values with environment variables (for example,
+                  <code>process.env.API_KEY</code> or <code>os.environ["API_KEY"]</code>).
+                </li>
+                <li>
+                  Add <code>.env</code> and <code>.env.local</code> to <code>.gitignore</code> so secrets are not
+                  committed again.
+                </li>
+                <li>
+                  Remove secrets from git history using <code>git filter-repo</code> or
+                  <strong>BFG Repo-Cleaner</strong>, then force-push with team coordination.
+                </li>
+                <li>Re-scan the repository here to confirm zero leaks remain.</li>
+              </ol>
+            </div>
+
+            <!-- Clean state (0 issues) -->
+            <div id="ghCleanBanner" class="gh-clean-banner" hidden>
+              <span class="gh-clean-icon" aria-hidden="true">&#10003;</span>
+              <span>No leaks found in the scanned files.</span>
+            </div>
+
+            <!-- Findings grouped by file -->
+            <div id="ghFindingsContainer" class="gh-findings-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB PANEL 5: ANALYTICS & PILLARS -->
+    <div id="panel-analytics" class="tab-panel" role="tabpanel" aria-labelledby="tab-analytics" hidden>
+      <!-- 5-Pillar Protection Cards -->
+      <section class="section" aria-labelledby="pillars-heading">
+        <div class="hero-intro">
+          <p class="eyebrow">Privacy Architecture &amp; Telemetry</p>
+          <h1 id="pillars-heading">Analytics &amp; 5-Pillar Protection</h1>
+          <p class="lead">
+            Review active classroom safeguards and anonymized integer leak counts stored locally in your browser.
+          </p>
+        </div>
+
+        <div class="pillars-grid">
+          <article class="pillar-card">
+            <div class="pillar-top">
+              <span class="pillar-num" aria-hidden="true">01</span>
+              <span class="active-badge">ACTIVE</span>
+            </div>
+            <h3>Threat Modeling</h3>
+            <p>Live risk meter classifies every prompt as LOW, MEDIUM, or HIGH before sharing.</p>
+          </article>
+
+          <article class="pillar-card">
+            <div class="pillar-top">
+              <span class="pillar-num" aria-hidden="true">02</span>
+              <span class="active-badge">ACTIVE</span>
+            </div>
+            <h3>Tracker Link Stripper</h3>
+            <p>
+              Strips tracking tags from links before class sharing.
+              <a class="inline-link" href="#links">Open tool &rarr;</a>
+            </p>
+          </article>
+
+          <article class="pillar-card">
+            <div class="pillar-top">
+              <span class="pillar-num" aria-hidden="true">03</span>
+              <span class="active-badge">ACTIVE</span>
+            </div>
+            <h3>Local Tokenization</h3>
+            <p>Sensitive fields are replaced with safe mask tokens purely inside browser memory.</p>
+          </article>
+
+          <article class="pillar-card">
+            <div class="pillar-top">
+              <span class="pillar-num" aria-hidden="true">04</span>
+              <span class="active-badge">ACTIVE</span>
+            </div>
+            <h3>Open Wi-Fi Guard</h3>
+            <p>Monitors connection protocol to warn students on insecure public networks.</p>
+            <p id="wifiStatus" class="pillar-live-line"></p>
+          </article>
+
+          <article class="pillar-card">
+            <div class="pillar-top">
+              <span class="pillar-num" aria-hidden="true">05</span>
+              <span class="active-badge">ACTIVE</span>
+            </div>
+            <h3>Password Leak Guard</h3>
+            <p>Flags plain-text password phrases immediately and elevates threat risk to HIGH.</p>
+            <p id="passwordSessionStatus" class="pillar-live-line status-safe-text">
+              0 passwords blocked this session
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Anonymized Local Analytics -->
+      <section class="section" aria-labelledby="analytics-heading">
+        <div class="section-header row-between">
+          <div>
+            <h2 id="analytics-heading">Anonymized Local Analytics</h2>
+            <p class="section-subtitle">
+              Stores only integer counts in <code>localStorage</code> under <code>edushield_counts</code>.
+              Zero raw or sanitized text is ever persisted.
+            </p>
+          </div>
+          <div class="analytics-controls">
+            <span class="total-stat">Total prevented: <strong id="totalPreventedCount">0</strong></span>
+            <button id="resetCountsBtn" type="button" class="btn btn-danger-outline btn-sm">
+              Reset Counts
+            </button>
+          </div>
+        </div>
+
+        <p id="storageNotice" class="storage-notice" hidden></p>
+        <p id="chartFallbackNotice" class="storage-notice" hidden></p>
+
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-header-row">
+              <h3 class="card-title">Prevented Leaks by Category</h3>
+              <span class="field-hint">Bar chart</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="barChart" aria-label="Bar chart of prevented leaks by category"></canvas>
+              <div id="barFallback" class="chart-fallback" hidden></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h3 class="card-title">Share of Prevented Leaks</h3>
+              <span class="field-hint">Doughnut chart</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="doughnutChart" aria-label="Doughnut chart showing share of prevented leaks"></canvas>
+              <div id="doughnutEmpty" class="chart-empty-state" hidden>
+                No saved counts yet. Save a scanned prompt, clean a link, or run a repo scan to populate this chart.
+              </div>
+              <div id="doughnutFallback" class="chart-fallback" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- FOOTER (compact, persistent across all tabs) -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <p class="dpdp-line">
+        <strong>DPDP Act Alignment:</strong>
+        Data minimisation (local masking) &middot;
+        Purpose limitation (no text stored) &middot;
+        Storage limitation (integer counts only, user-resettable).
+      </p>
+      <p class="footer-note">All processing happens in your browser. No data is sent anywhere.</p>
+    </div>
+  </footer>
+
+  <!-- Cross-tab toast notification (built safely via textContent in app.js) -->
+  <div id="appToast" class="app-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+  <!-- Native accessible confirmation modal for Reset Counts (falls back to window.confirm in app.js) -->
+  <dialog id="resetDialog" class="confirm-dialog" aria-labelledby="resetDialogTitle" aria-describedby="resetDialogDesc">
+    <div class="dialog-body">
+      <h2 id="resetDialogTitle" class="dialog-title">Reset local leak counts?</h2>
+      <p id="resetDialogDesc" class="dialog-desc">
+        This will set all stored integer counts (Email, Phone, Roll No, ID, Password, Trackers, Secrets) back to 0.
+      </p>
+      <div class="dialog-actions">
+        <button id="cancelResetBtn" type="button" class="btn btn-outline">Cancel</button>
+        <button id="confirmResetBtn" type="button" class="btn btn-danger">Reset to Zero</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Single centralized polite live region for screen-reader status notifications -->
+  <div id="srAnnouncer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>

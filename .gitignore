@@ -1,0 +1,7 @@
+DAILY REPORT/
+backup_before_tabs/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
