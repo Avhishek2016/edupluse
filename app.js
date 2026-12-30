@@ -16,8 +16,12 @@
  *   4. URL Tracker Stripper: Uses the native URL & URLSearchParams APIs to
  *      remove common tracking query params (utm_*, fbclid, gclid, etc.) and
  *      logs removed counts to the "Trackers" analytics bucket.
- *   5. Anonymized Local Analytics: Stores ONLY a single JSON object of integer
- *      counts under localStorage key "edushield_counts" (with in-memory
+ *   5. GitHub Repo Privacy & Secret Scanner: Fetches up to 12 public files
+ *      client-side (with an offline demo sample) to detect API keys, tokens,
+ *      private keys, passwords, and PII without exposing raw secrets.
+ *   6. Tabbed UI & Anonymized Local Analytics: Accessible ARIA tabs with hash
+ *      routing and cross-tab toasts. Stores ONLY a single JSON object of
+ *      integer counts under localStorage key "edushield_counts" (with in-memory
  *      fallback if storage is blocked). Uses Chart.js if loaded, or pure CSS
  *      horizontal bars if offline.
  * ============================================================================
@@ -55,6 +59,13 @@
   // Running in this exact order prevents overlapping matches.
   const DETECTION_RULES = [
     {
+      key: "secrets",
+      label: "API Key",
+      token: "[API_KEY_HIDDEN]",
+      chipClass: "token-password",
+      regex: createRegex("\\b(?:sk-[A-Za-z0-9_-]{20,}|gh[posu]_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16})\\b", "g")
+    },
+    {
       key: "password",
       label: "Password",
       token: "[PASSWORD_BLOCKED]",
@@ -67,6 +78,20 @@
       token: "[EMAIL_HIDDEN]",
       chipClass: "token-email",
       regex: createRegex("\\b[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}\\b", "gi")
+    },
+    {
+      key: "id",
+      label: "UPI ID",
+      token: "[UPI_HIDDEN]",
+      chipClass: "token-id",
+      regex: createRegex("\\b[a-zA-Z0-9._-]{2,}@(?:ybl|okaxis|okhdfcbank|okicici|oksbi|paytm|upi|ibl|axl|icici|apl|fbl)\\b", "gi")
+    },
+    {
+      key: "id",
+      label: "PAN",
+      token: "[PAN_HIDDEN]",
+      chipClass: "token-id",
+      regex: createRegex("\\b[A-Z]{5}\\d{4}[A-Z]\\b", "g")
     },
     {
       key: "id",
@@ -93,14 +118,13 @@
     }
   ];
 
-  // Map exact mask tokens to their chip metadata for safe DOM rendering
-  const TOKEN_MAP = Object.create(null);
-  DETECTION_RULES.forEach((rule) => {
-    TOKEN_MAP[rule.token] = rule;
-  });
-
-  const TOKEN_SPLIT_REGEX =
-    /(\[PASSWORD_BLOCKED\]|\[EMAIL_HIDDEN\]|\[ID_HIDDEN\]|\[PHONE_HIDDEN\]|\[ROLL_NO_HIDDEN\])/;
+  // Use shared EduShieldEngine.TOKEN_META when loaded
+  const ENGINE = window.EduShieldEngine;
+  const TOKEN_MAP = (ENGINE && ENGINE.TOKEN_META) || Object.create(null);
+  const TOKEN_LIST = (ENGINE && ENGINE.ALL_TOKENS) || [];
+  const TOKEN_SPLIT_REGEX = TOKEN_LIST.length
+    ? new RegExp("(" + TOKEN_LIST.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")")
+    : /(\[PASSWORD_BLOCKED\])/;
 
   const TRACKER_EXACT_KEYS = new Set([
     "fbclid",
@@ -115,9 +139,9 @@
   const ANALYTICS_CATEGORIES = [
     { key: "email", label: "Email", color: "#2DD4BF" },
     { key: "phone", label: "Phone", color: "#38BDF8" },
-    { key: "rollNo", label: "Roll No", color: "#39FF14" },
-    { key: "id", label: "ID", color: "#FFB800" },
-    { key: "password", label: "Password", color: "#FF3B4E" },
+    { key: "rollNo", label: "Roll No", color: "#10B981" },
+    { key: "id", label: "ID", color: "#F59E0B" },
+    { key: "password", label: "Password", color: "#EF4444" },
     { key: "trackers", label: "Trackers", color: "#A78BFA" },
     { key: "secrets", label: "Secrets", color: "#F472B6" }
   ];
@@ -338,47 +362,27 @@
   }
 
   function scanAndMask(inputText) {
-    const raw = typeof inputText === "string" ? inputText : "";
-    let sanitized = raw;
-    const counts = { email: 0, phone: 0, rollNo: 0, id: 0, password: 0 };
-
-    if (!raw.trim()) {
+    if (ENGINE && typeof ENGINE.scanAndMask === "function") {
+      const res = ENGINE.scanAndMask(inputText);
       return {
-        raw,
-        sanitized: "",
-        counts,
-        totalFindings: 0,
-        riskLevel: "LOW"
+        raw: res.raw,
+        sanitized: res.sanitized,
+        counts: res.singularCounts,
+        totalFindings: res.totalFindings,
+        riskLevel: res.riskLevel,
+        findings: res.findings,
+        matches: res.matches
       };
     }
-
-    DETECTION_RULES.forEach((rule) => {
-      sanitized = applyRuleMatches(rule, sanitized, () => {
-        counts[rule.key] += 1;
-        return rule.token;
-      });
-    });
-
-    const totalFindings =
-      counts.email + counts.phone + counts.rollNo + counts.id + counts.password;
-
-    // Risk rule:
-    //   0 findings                        -> LOW (green)
-    //   1-2 findings (no password)        -> MEDIUM (amber)
-    //   3+ findings OR any password found -> HIGH (red)
-    let riskLevel = "LOW";
-    if (totalFindings >= 3 || counts.password > 0) {
-      riskLevel = "HIGH";
-    } else if (totalFindings >= 1) {
-      riskLevel = "MEDIUM";
-    }
-
+    const raw = typeof inputText === "string" ? inputText : "";
     return {
       raw,
-      sanitized,
-      counts,
-      totalFindings,
-      riskLevel
+      sanitized: raw,
+      counts: { email: 0, phone: 0, rollNo: 0, id: 0, password: 0, secrets: 0 },
+      totalFindings: 0,
+      riskLevel: "LOW",
+      findings: [],
+      matches: []
     };
   }
 
@@ -423,13 +427,22 @@
     const fragment = document.createDocumentFragment();
     let anyFound = false;
 
-    DETECTION_RULES.forEach((rule) => {
-      const value = counts[rule.key] || 0;
+    const chipSummary = [
+      { key: "secrets", label: "Secrets", chipClass: "token-password" },
+      { key: "password", label: "Password", chipClass: "token-password" },
+      { key: "email", label: "Email", chipClass: "token-email" },
+      { key: "id", label: "IDs & Financial", chipClass: "token-id" },
+      { key: "phone", label: "Phone", chipClass: "token-phone" },
+      { key: "rollNo", label: "Roll No", chipClass: "token-roll" }
+    ];
+
+    chipSummary.forEach((item) => {
+      const value = counts[item.key] || 0;
       if (value > 0) {
         anyFound = true;
         const pill = document.createElement("span");
-        pill.className = "summary-chip " + rule.chipClass;
-        pill.textContent = rule.label + ": " + value;
+        pill.className = "summary-chip " + item.chipClass;
+        pill.textContent = item.label + ": " + value;
         fragment.appendChild(pill);
       }
     });
@@ -639,7 +652,7 @@
           id: existing.id + currentScan.counts.id,
           password: existing.password + currentScan.counts.password,
           trackers: existing.trackers,
-          secrets: existing.secrets
+          secrets: (existing.secrets || 0) + (currentScan.counts.secrets || 0)
         };
 
         saveCounts(updated);
@@ -770,6 +783,7 @@
       }
 
       if (!file.type || !file.type.startsWith("image/")) {
+        resetPhotoPreview();
         setPhotoError("Please select a valid image file (PNG, JPG, WebP, etc.).");
         return;
       }
@@ -780,6 +794,7 @@
         objectUrl = URL.createObjectURL(file);
         currentObjectUrl = objectUrl;
       } catch (_err) {
+        resetPhotoPreview();
         setPhotoError("Could not read this image in the browser. Please try another file.");
         return;
       }
@@ -831,7 +846,7 @@
       };
 
       img.onerror = () => {
-        revokeCurrentObjectUrl();
+        resetPhotoPreview();
         setPhotoError("Could not decode that image. Please choose a standard PNG or JPG photo.");
       };
 
@@ -1167,22 +1182,22 @@
             plugins: {
               legend: { display: false },
               tooltip: {
-                backgroundColor: "#080D09",
-                titleColor: "#F4FAF5",
-                bodyColor: "#B8CBB9",
-                borderColor: "#28402C",
+                backgroundColor: "#0F172A",
+                titleColor: "#F8FAFC",
+                bodyColor: "#CBD5E1",
+                borderColor: "#263349",
                 borderWidth: 1
               }
             },
             scales: {
               x: {
-                ticks: { color: "#B8CBB9", font: { size: 11 } },
+                ticks: { color: "#CBD5E1", font: { size: 11 } },
                 grid: { display: false }
               },
               y: {
                 beginAtZero: true,
-                ticks: { color: "#8CA38E", precision: 0, stepSize: 1 },
-                grid: { color: "rgba(57, 255, 20, 0.08)" }
+                ticks: { color: "#94A3B8", precision: 0, stepSize: 1 },
+                grid: { color: "rgba(148, 163, 184, 0.12)" }
               }
             }
           }
@@ -1201,7 +1216,7 @@
               {
                 data: values,
                 backgroundColor: colors,
-                borderColor: "#0F1611",
+                borderColor: "#162033",
                 borderWidth: 2,
                 hoverOffset: 6
               }
@@ -1215,17 +1230,17 @@
               legend: {
                 position: "bottom",
                 labels: {
-                  color: "#B8CBB9",
+                  color: "#CBD5E1",
                   boxWidth: 12,
                   padding: 12,
                   font: { size: 11 }
                 }
               },
               tooltip: {
-                backgroundColor: "#080D09",
-                titleColor: "#F4FAF5",
-                bodyColor: "#B8CBB9",
-                borderColor: "#28402C",
+                backgroundColor: "#0F172A",
+                titleColor: "#F8FAFC",
+                bodyColor: "#CBD5E1",
+                borderColor: "#263349",
                 borderWidth: 1
               }
             }
@@ -1640,7 +1655,11 @@
         return keyName + sep + token;
       });
       matchedRaw.forEach((item) => {
-        maskedBefore = maskedBefore.replace(item.full, item.masked);
+        if (typeof maskedBefore.replaceAll === "function") {
+          maskedBefore = maskedBefore.replaceAll(item.full, item.masked);
+        } else {
+          maskedBefore = maskedBefore.split(item.full).join(item.masked);
+        }
       });
     }
 

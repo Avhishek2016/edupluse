@@ -614,12 +614,6 @@ textarea:focus-visible,
 }
 
 /* ID Photo Local Blur */
-.photo-redactor {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
 .photo-controls {
   display: flex;
   align-items: center;
@@ -977,15 +971,6 @@ canvas#idCanvas {
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 14px;
-}
-
-.gh-eyebrow {
-  margin: 0 0 4px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--emerald-bright);
 }
 
 .gh-title {

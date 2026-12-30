@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduShield Privacy Guard</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2 4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3Z" />
+        <path d="m9 12 2 2 4-4" />
+      </svg>
+      <div>
+        <h1 class="title">EduShield</h1>
+        <p class="subtitle">Zero-Server AI Privacy Guard</p>
+      </div>
+    </div>
+
+    <label class="toggle" title="Auto-mask PII when pasting on AI chat sites">
+      <input id="guardToggle" type="checkbox" checked />
+      <span class="toggle-track"></span>
+      <span id="guardLabel" class="toggle-text">ON</span>
+    </label>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="EduShield tools">
+    <button type="button" class="tab is-active" role="tab" aria-selected="true" data-tab="sanitizer">Sanitizer</button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="links">Links</button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="blur">ID Blur</button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="stats">Stats</button>
+  </nav>
+
+  <main class="body">
+    <!-- TAB 1: QUICK SANITIZER -->
+    <section id="panel-sanitizer" class="card tab-panel is-active" role="tabpanel">
+      <div class="row-between">
+        <label for="popupInput" class="label">Quick Sanitizer</label>
+        <div class="row-inline">
+          <button id="samplePromptBtn" type="button" class="btn-link">Sample</button>
+          <span id="riskBadge" class="badge badge-low">LOW</span>
+        </div>
+      </div>
+      <textarea
+        id="popupInput"
+        rows="4"
+        placeholder="Paste a prompt to mask emails, +91 phones, roll numbers, IDs, or passwords..."
+      ></textarea>
+
+      <div id="outputWrap" class="output-wrap" hidden>
+        <div class="row-between">
+          <span class="label-sm">Safe Prompt</span>
+          <span id="findingsText" class="muted"></span>
+        </div>
+        <div id="popupOutput" class="output-box"></div>
+      </div>
+
+      <div class="actions">
+        <button id="copyBtn" type="button" class="btn btn-primary" disabled>
+          Copy Safe Prompt
+        </button>
+        <button id="clearBtn" type="button" class="btn btn-outline">
+          Clear
+        </button>
+      </div>
+      <p id="feedback" class="feedback" aria-live="polite"></p>
+    </section>
+
+    <!-- TAB 2: URL TRACKER LINK STRIPPER -->
+    <section id="panel-links" class="card tab-panel" role="tabpanel" hidden>
+      <div class="row-between">
+        <label for="linkInput" class="label">URL Tracker Stripper</label>
+        <button id="sampleUrlBtn" type="button" class="btn-link">Sample URL</button>
+      </div>
+      <p class="hint">
+        Strips <code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, <code>msclkid</code>, <code>igshid</code>, <code>mc_eid</code>, <code>_ga</code> &amp; <code>ref</code>.
+      </p>
+      <input
+        id="linkInput"
+        type="text"
+        class="text-input"
+        placeholder="https://example.edu/notes?utm_source=whatsapp&amp;fbclid=123"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <div class="actions">
+        <button id="cleanLinkBtn" type="button" class="btn btn-primary">Clean Link</button>
+        <button id="clearLinkBtn" type="button" class="btn btn-outline">Clear</button>
+      </div>
+      <p id="linkError" class="error-line" hidden></p>
+
+      <div id="linkResult" class="result-box" hidden>
+        <div class="row-between">
+          <span id="linkCountBadge" class="badge badge-low">0 removed</span>
+          <span id="linkRemovedKeys" class="muted"></span>
+        </div>
+        <code id="cleanedUrlBox" class="cleaned-url"></code>
+        <button id="copyUrlBtn" type="button" class="btn btn-secondary btn-full">Copy Clean Link</button>
+      </div>
+      <p id="linkFeedback" class="feedback" aria-live="polite"></p>
+    </section>
+
+    <!-- TAB 3: LOCAL ID PHOTO BLUR -->
+    <section id="panel-blur" class="card tab-panel" role="tabpanel" hidden>
+      <div class="row-between">
+        <label for="idPhotoInput" class="label">ID Photo Local Blur</label>
+        <span id="photoStatus" class="muted">No image</span>
+      </div>
+      <p class="hint">Blurred 100% locally in your browser using HTML5 Canvas.</p>
+      <input id="idPhotoInput" type="file" accept="image/*" class="file-input" />
+      <p id="photoError" class="error-line" hidden></p>
+
+      <div class="canvas-wrap">
+        <canvas id="idCanvas" width="320" height="160"></canvas>
+        <span id="canvasPlaceholder" class="canvas-placeholder">Choose a PNG, JPG, or WebP image</span>
+      </div>
+
+      <div class="actions">
+        <button id="downloadBlurBtn" type="button" class="btn btn-primary" disabled>Download Blurred</button>
+        <button id="clearPhotoBtn" type="button" class="btn btn-outline" disabled>Clear</button>
+      </div>
+    </section>
+
+    <!-- TAB 4: BLOCKED STATS -->
+    <section id="panel-stats" class="card tab-panel" role="tabpanel" hidden>
+      <div class="row-between">
+        <h2 class="label">Blocked by Extension</h2>
+        <button id="resetBtn" type="button" class="btn-link">Reset</button>
+      </div>
+      <p class="hint">Integer counts only — zero prompt text is ever stored.</p>
+      <div class="stats-grid">
+        <div class="stat"><span class="stat-val" id="statEmails">0</span><span class="stat-lbl">Emails</span></div>
+        <div class="stat"><span class="stat-val" id="statPhones">0</span><span class="stat-lbl">Phones</span></div>
+        <div class="stat"><span class="stat-val" id="statRollNos">0</span><span class="stat-lbl">Roll Nos</span></div>
+        <div class="stat"><span class="stat-val" id="statIds">0</span><span class="stat-lbl">IDs</span></div>
+        <div class="stat"><span class="stat-val" id="statPasswords">0</span><span class="stat-lbl">Passwords</span></div>
+        <div class="stat"><span class="stat-val" id="statTrackers">0</span><span class="stat-lbl">Trackers</span></div>
+      </div>
+      <div class="total-row">
+        <span>Total leaks prevented</span>
+        <strong id="statTotal">0</strong>
+      </div>
+      <p id="statsFeedback" class="feedback" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Auto-protects ChatGPT, Claude, Gemini, Copilot, Perplexity, DeepSeek &amp; Poe.
+  </footer>
+
+  <script src="engine.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
