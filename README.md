@@ -31,6 +31,9 @@ A **100% client-side, zero-server** privacy toolkit that protects students and e
 ### Run the Web App
 Open [index.html](index.html) directly in any modern browser (no backend or build step required).
 
+### Run the Engine Test Suite
+Open [tests.html](tests.html) directly in a browser to run all synthetic privacy-engine checks locally.
+
 ### Load the Chrome Extension
 1. Open `chrome://extensions`
 2. Enable **Developer mode**

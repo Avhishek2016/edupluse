@@ -102,11 +102,9 @@
 
       // 1. Try modern synthetic paste via DataTransfer on a ClipboardEvent? No, avoid infinite loop.
       // Try execCommand('insertText'), which works cleanly with ProseMirror/Lexical/React editors.
+      // Trust its boolean return value so async editors aren't double-inserted by the Range fallback.
       if (typeof document.execCommand === "function") {
-        const beforeText = target.textContent || "";
-        const ok = document.execCommand("insertText", false, text);
-        const afterText = target.textContent || "";
-        if (ok && afterText !== beforeText) {
+        if (document.execCommand("insertText", false, text)) {
           return true;
         }
       }

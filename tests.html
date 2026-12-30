@@ -129,9 +129,12 @@
       var CASES = [
         // Passwords
         { group: "Passwords", name: "my password is X keeps 'is'", input: "my password is FakePass#1", expect: "my password is [PASSWORD_BLOCKED]", risk: "HIGH" },
+        { group: "Passwords", name: "my password is: X keeps 'is:'", input: "my password is: Secret99", expect: "my password is: [PASSWORD_BLOCKED]", risk: "HIGH" },
+        { group: "Passwords", name: "Trailing period is preserved", input: "my password is Pass@123.", expect: "my password is [PASSWORD_BLOCKED].", risk: "HIGH" },
         { group: "Passwords", name: "DB_PASSWORD=X keeps key name", input: "DB_PASSWORD=Campus#2026", expect: "DB_PASSWORD=[PASSWORD_BLOCKED]", risk: "HIGH" },
         { group: "Passwords", name: "pwd: X masks value", input: "pwd: mySecret99", expect: "pwd: [PASSWORD_BLOCKED]", risk: "HIGH" },
         { group: "Passwords", name: "passcode = X masks value", input: "passcode = 482910", expect: "passcode = [PASSWORD_BLOCKED]", risk: "HIGH" },
+        { group: "Passwords", name: "Should NOT mask equality check password == userInput", input: "if (password == userInput)", expect: "if (password == userInput)", risk: "LOW" },
         { group: "Passwords", name: "Should NOT mask prose 'password is required'", input: "The password is required for login.", expect: "The password is required for login.", risk: "LOW" },
         { group: "Passwords", name: "Should NOT mask prose 'password is too weak'", input: "Your password is too weak.", expect: "Your password is too weak.", risk: "LOW" },
 
@@ -143,9 +146,13 @@
         { group: "Secrets", name: "Google AIza key", input: fakeGoogle, expect: "[API_KEY_HIDDEN]", risk: "HIGH" },
         { group: "Secrets", name: "AWS AKIA key", input: fakeAwsAkia, expect: "[API_KEY_HIDDEN]", risk: "HIGH" },
         { group: "Secrets", name: "AWS ASIA temp key", input: fakeAwsAsia, expect: "[API_KEY_HIDDEN]", risk: "HIGH" },
+        { group: "Secrets", name: "AWS secret access key KV", input: "AWS_SECRET_ACCESS_KEY=DummySecret" + "AbCdEfGhIjKlMnOpQr1234", expect: "AWS_SECRET_ACCESS_KEY=[API_KEY_HIDDEN]", risk: "HIGH" },
+        { group: "Secrets", name: "Generic API_KEY KV value", input: "API_KEY=my_custom_long_secret_12345", expect: "API_KEY=[API_KEY_HIDDEN]", risk: "HIGH" },
+        { group: "Secrets", name: "Should NOT mask process.env placeholder", input: "const safeKey = process.env.API_KEY;", expect: "const safeKey = process.env.API_KEY;", risk: "LOW" },
         { group: "Secrets", name: "JWT token", input: "Bearer " + fakeJwt, expect: "Bearer [API_KEY_HIDDEN]", risk: "HIGH" },
         { group: "Secrets", name: "PEM private key block", input: fakePem, expect: "[PRIVATE_KEY_HIDDEN]", risk: "HIGH" },
         { group: "Secrets", name: "Postgres connection URL password only", input: fakePgUrl, expect: "postgres://demoUser:[PASSWORD_BLOCKED]@db.example.edu:5432/app", risk: "HIGH" },
+        { group: "Secrets", name: "Connection URL password containing '@'", input: "postgres://user:" + "p@ss" + "@host:5432/db", expect: "postgres://user:[PASSWORD_BLOCKED]@host:5432/db", risk: "HIGH" },
         { group: "Secrets", name: "MongoDB connection URL password only", input: fakeMongoUrl, expect: "mongodb+srv://admin:[PASSWORD_BLOCKED]@cluster.example.edu/test", risk: "HIGH" },
 
         // Payment Cards (Luhn) — before Aadhaar!
@@ -173,6 +180,7 @@
         // Phone Numbers
         { group: "Phone", name: "Spaced +91 Indian phone", input: "Call +91 98765 43210", expect: "Call [PHONE_HIDDEN]" },
         { group: "Phone", name: "Hyphenated Indian phone", input: "Call 98765-43210", expect: "Call [PHONE_HIDDEN]" },
+        { group: "Phone", name: "Leading-0 Indian phone", input: "Call 09876543210", expect: "Call [PHONE_HIDDEN]" },
         { group: "Phone", name: "Devanagari digit phone", input: "Call " + devanagariPhone, expect: "Call [PHONE_HIDDEN]" },
 
         // Context-aware Indian IDs & DOB

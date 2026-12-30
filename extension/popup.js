@@ -230,6 +230,9 @@
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         throw new Error("bad protocol");
       }
+      if (!parsed.hostname || (!parsed.hostname.includes(".") && parsed.hostname !== "localhost")) {
+        throw new Error("bad hostname");
+      }
     } catch (_err) {
       el.linkResult.hidden = true;
       el.linkError.textContent = "Enter a valid http:// or https:// URL.";

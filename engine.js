@@ -110,13 +110,16 @@
   function isPlaceholderValue(val) {
     var cleaned = String(val || "").trim().replace(/^['"]|['"]$/g, "");
     if (!cleaned) return true;
-    if (/^(?:your[_-]?key|placeholder|changeme|change_me|example|xxxx+|\*{4,})$/i.test(cleaned)) {
+    if (/^(?:your[_-]?(?:api[_-]?key|secret|token|password|passwd|key)(?:[_-]?here)?|placeholder|changeme|change_me|example|xxxx+|\*{4,})$/i.test(cleaned)) {
       return true;
     }
     if (/^(?:process\.env\.|import\.meta\.env\.|os\.environ|os\.getenv)/i.test(cleaned)) {
       return true;
     }
     if (/^<[^<>]+>$/.test(cleaned) || /^\$\{[^{}]+\}$/.test(cleaned)) {
+      return true;
+    }
+    if (/^\[[A-Z_]+_(?:HIDDEN|BLOCKED)\]$/.test(cleaned)) {
       return true;
     }
     return false;
@@ -187,9 +190,9 @@
       }
     );
 
-    // P2: Credentials inside connection URLs (mask ONLY the password segment)
+    // P2: Credentials inside connection URLs (mask ONLY the password segment; handles '@' inside password)
     forEachRegex(
-      /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|ftps?):\/\/([^:\s/@]*):([^@\s/]+)@/gi,
+      /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|ftps?):\/\/([^:\s/@]*):((?:[^\s/@]|@(?=[^\s/@]*@))+)@/gi,
       function (m) {
         var pwStart = m.index + m[0].length - 1 - m[2].length;
         var pwEnd = pwStart + m[2].length;
@@ -218,7 +221,7 @@
 
     // P3b: On-device Shannon Entropy detector for UNKNOWN/custom secrets in assignments
     forEachRegex(
-      /(\b[A-Za-z0-9_]*(?:secret|token|api[_-]?key|access[_-]?key|auth|signing|webhook|credential|salt|private)[A-Za-z0-9_]*\s*[:=]\s*['"]?)([A-Za-z0-9+/=_-]{16,})/gi,
+      /(\b[A-Za-z0-9_]*(?:secret|token|api[_-]?key|access[_-]?key|auth|signing|webhook|credential|salt|private)[A-Za-z0-9_]*\s*[:=](?!=)\s*['"]?)([A-Za-z0-9+/=_-]{16,})/gi,
       function (m) {
         var prefix = m[1];
         var val = m[2];
@@ -237,19 +240,19 @@
       }
     );
 
-    // P4: Passwords, DB_PASSWORD=X, pwd, passcode (mask ONLY the value)
+    // P4: Passwords, DB_PASSWORD=X, pwd, passcode (mask ONLY the value; supports "is:" and preserves trailing ".")
     forEachRegex(
-      /(\b[A-Za-z0-9_]*(?:password|passwd|passcode|pwd)\s*(?:is\b|[:=])\s*['"]?)([^\s'"`,;]+)/gi,
+      /(\b[A-Za-z0-9_]*(?:password|passwd|passcode|pwd)\s*(?:is\b\s*[:=]?|[:=](?!=))\s*['"]?)([^\s'"`,;]+)/gi,
       function (m) {
         var prefix = m[1];
-        var val = m[2];
+        var val = m[2].replace(/\.+$/, "");
         if (!val || val.length < 2) return;
-        if (/\bis\s*$/i.test(prefix) && /^(?:not|the|a|an|too|very|strong|weak|required|missing|empty|wrong|incorrect|reset|expired|changed|hidden|secret|safe|stored|hashed|encrypted|compromised|leaked)$/i.test(val)) {
+        if (/\bis\s*[:=]?\s*$/i.test(prefix) && /^(?:not|the|a|an|too|very|strong|weak|required|missing|empty|wrong|incorrect|reset|expired|changed|hidden|secret|safe|stored|hashed|encrypted|compromised|leaked)$/i.test(val)) {
           return;
         }
         if (isPlaceholderValue(val)) return;
         var valStart = m.index + prefix.length;
-        push(valStart, valStart + val.length, "[PASSWORD_BLOCKED]", 4, "Detected password value after keyword (is / : / =)");
+        push(valStart, valStart + val.length, "[PASSWORD_BLOCKED]", 4, "Detected password value after keyword (is / is: / : / =)");
       }
     );
 
@@ -340,9 +343,9 @@
       }
     });
 
-    // P14: Indian Phone Numbers
-    forEachRegex(/(?<!\d)((?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}|(?:\+91[\s-]?)?[6-9]\d{9})(?!\d)/g, function (m) {
-      push(m.index, m.index + m[1].length, "[PHONE_HIDDEN]", 14, "Matched Indian mobile number format (+91 / 10 digits)");
+    // P14: Indian Phone Numbers (+91 or leading 0 optional, spaced/hyphenated e.g. +91 98765 43210, 09876543210)
+    forEachRegex(/(?<!\d)((?:(?:\+91|0)[\s-]?)?[6-9]\d{4}[\s-]?\d{5}|(?:(?:\+91|0)[\s-]?)?[6-9]\d{9})(?!\d)/g, function (m) {
+      push(m.index, m.index + m[1].length, "[PHONE_HIDDEN]", 14, "Matched Indian mobile number format (+91 / 0 / 10 digits)");
     });
 
     // P15: Date of Birth (context-aware)
