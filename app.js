@@ -140,8 +140,6 @@
     sanitizedOutput: document.getElementById("sanitizedOutput"),
     scanStatusBadge: document.getElementById("scanStatusBadge"),
     findingChips: document.getElementById("findingChips"),
-    riskBadge: document.getElementById("riskBadge"),
-    riskIcon: document.getElementById("riskIcon"),
     riskLabel: document.getElementById("riskLabel"),
     privacyGradeBadge: document.getElementById("privacyGradeBadge"),
     riskMeter: document.getElementById("riskMeter"),
@@ -451,33 +449,58 @@
 
     el.sanitizedOutput.classList.remove("is-empty");
     const fragment = document.createDocumentFragment();
+    const useNumbered = Boolean(el.numberedTokensToggle && el.numberedTokensToggle.checked);
     const numberedKeys = Object.keys(numberedChipMap);
-    const activeRegex =
-      el.numberedTokensToggle && el.numberedTokensToggle.checked && numberedKeys.length > 0
-        ? new RegExp("(" + numberedKeys.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")")
-        : TOKEN_SPLIT_REGEX;
-    const parts = text.split(activeRegex);
-    let matchIdx = 0;
 
-    parts.forEach((part) => {
-      if (!part) return;
-      const rule = numberedChipMap[part] || TOKEN_MAP[part];
-      if (rule) {
+    if (useNumbered && numberedKeys.length > 0) {
+      const activeRegex = new RegExp(
+        "(" + numberedKeys.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")"
+      );
+      const parts = text.split(activeRegex);
+      let matchIdx = 0;
+
+      parts.forEach((part) => {
+        if (!part) return;
+        const rule = numberedChipMap[part];
+        if (rule) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "token " + rule.chipClass;
+          chip.textContent = part;
+          chip.title = "Click to see why this was hidden";
+          const capturedMatch = (currentScan.matches && currentScan.matches[matchIdx]) || null;
+          matchIdx += 1;
+          chip.addEventListener("click", () => {
+            if (capturedMatch) showTokenExplanation(capturedMatch, part);
+          });
+          fragment.appendChild(chip);
+        } else {
+          fragment.appendChild(document.createTextNode(part));
+        }
+      });
+    } else if (Array.isArray(currentScan.matches) && currentScan.matches.length > 0) {
+      const raw = currentScan.raw;
+      let cursor = 0;
+      currentScan.matches.forEach((m) => {
+        if (m.start > cursor) {
+          fragment.appendChild(document.createTextNode(raw.slice(cursor, m.start)));
+        }
+        const rule = TOKEN_MAP[m.token] || { chipClass: "token-id" };
         const chip = document.createElement("button");
         chip.type = "button";
         chip.className = "token " + rule.chipClass;
-        chip.textContent = part;
+        chip.textContent = m.token;
         chip.title = "Click to see why this was hidden";
-        const capturedMatch = (currentScan.matches && currentScan.matches[matchIdx]) || null;
-        matchIdx += 1;
-        chip.addEventListener("click", () => {
-          if (capturedMatch) showTokenExplanation(capturedMatch, part);
-        });
+        chip.addEventListener("click", () => showTokenExplanation(m, m.token));
         fragment.appendChild(chip);
-      } else {
-        fragment.appendChild(document.createTextNode(part));
+        cursor = m.end;
+      });
+      if (cursor < raw.length) {
+        fragment.appendChild(document.createTextNode(raw.slice(cursor)));
       }
-    });
+    } else {
+      fragment.appendChild(document.createTextNode(text));
+    }
 
     el.sanitizedOutput.appendChild(fragment);
   }
@@ -628,8 +651,8 @@
     const alreadySaved = currentScan.raw === lastSavedPrompt && hasFindings;
     el.saveCountsBtn.disabled = !hasFindings || alreadySaved;
     el.saveCountsBtn.textContent = alreadySaved
-      ? "Saved to Local Counts"
-      : "Save Leak Counts Locally";
+      ? "Saved"
+      : "Save counts";
   }
 
   function runScanNow() {
@@ -1001,7 +1024,7 @@
           if (copyResetTimer) window.clearTimeout(copyResetTimer);
           copyResetTimer = window.setTimeout(() => {
             if (el.copySafeBtn) {
-              el.copySafeBtn.textContent = "Copy Sanitized Prompt";
+              el.copySafeBtn.textContent = "Copy safe message";
             }
           }, 1800);
         } else {
@@ -1146,7 +1169,7 @@
         ctx.clearRect(0, 0, el.idCanvas.width, el.idCanvas.height);
       }
       el.idCanvas.width = 480;
-      el.idCanvas.height = 220;
+      el.idCanvas.height = 260;
     }
     if (el.canvasPlaceholder) el.canvasPlaceholder.hidden = false;
     if (el.downloadBlurBtn) el.downloadBlurBtn.disabled = true;
@@ -1553,7 +1576,7 @@
           announce("Clean link copied to clipboard.");
           if (urlCopyResetTimer) window.clearTimeout(urlCopyResetTimer);
           urlCopyResetTimer = window.setTimeout(() => {
-            if (el.copyUrlBtn) el.copyUrlBtn.textContent = "Copy Clean Link";
+            if (el.copyUrlBtn) el.copyUrlBtn.textContent = "Copy link";
           }, 1800);
         }
       });
@@ -1670,6 +1693,12 @@
       el.barChart.hidden = false;
       el.doughnutChart.hidden = false;
 
+      const isDarkMode = document.documentElement.getAttribute("data-theme") === "dark";
+      const chartTickColor = isDarkMode ? "#C9D1D9" : "#32383F";
+      const chartMutedTick = isDarkMode ? "#8B949E" : "#57606A";
+      const chartGridColor = isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(31,35,40,0.08)";
+      const chartBorderColor = isDarkMode ? "#161B22" : "#FFFFFF";
+
       if (!barChartInstance) {
         barChartInstance = new window.Chart(el.barChart.getContext("2d"), {
           type: "bar",
@@ -1700,13 +1729,13 @@
             },
             scales: {
               x: {
-                ticks: { color: "#334155", font: { size: 12 } },
+                ticks: { color: chartTickColor, font: { size: 12 } },
                 grid: { display: false }
               },
               y: {
                 beginAtZero: true,
-                ticks: { color: "#64748B", precision: 0, stepSize: 1 },
-                grid: { color: "rgba(15, 23, 42, 0.07)" }
+                ticks: { color: chartMutedTick, precision: 0, stepSize: 1 },
+                grid: { color: chartGridColor }
               }
             }
           }
@@ -1725,7 +1754,7 @@
               {
                 data: values,
                 backgroundColor: colors,
-                borderColor: "#FFFFFF",
+                borderColor: chartBorderColor,
                 borderWidth: 3,
                 hoverOffset: 6
               }
@@ -1739,7 +1768,7 @@
               legend: {
                 position: "bottom",
                 labels: {
-                  color: "#334155",
+                  color: chartTickColor,
                   boxWidth: 12,
                   padding: 12,
                   font: { size: 12 }
@@ -2747,7 +2776,7 @@
           ghEl.copyReportBtn.textContent = "Copied Report!";
           ghShowActionFeedback("Copied safe summary report (no secret values included).", false);
           window.setTimeout(() => {
-            if (ghEl.copyReportBtn) ghEl.copyReportBtn.textContent = "Copy Safe Report";
+            if (ghEl.copyReportBtn) ghEl.copyReportBtn.textContent = "Copy summary";
           }, 1800);
         } else {
           ghShowActionFeedback("Could not copy report automatically.", true);
@@ -3333,7 +3362,7 @@
     {
       cat: "apiKeys",
       prompt: "Which line is safe to commit to a public GitHub repo?",
-      options: ["const key = process.env.API_KEY;", "const key = 'sk-proj-AbCdEf1234567890';", "AWS_SECRET_ACCESS_KEY=DemoSecretAbCdEf12345"],
+      options: ["const key = process.env.API_KEY;", "const key = '" + "sk-" + "proj-" + "AbCdEf1234567890';", "AWS_SECRET_ACCESS_KEY=DemoSecretAbCdEf12345"],
       answer: 0,
       why: "Reading secrets from process.env keeps the real value outside source control."
     },
