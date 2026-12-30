@@ -80,6 +80,17 @@
       >Check repo</button>
 
       <button
+        id="tab-fixbot"
+        type="button"
+        class="tab-btn"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-fixbot"
+        data-tab="fixbot"
+        tabindex="-1"
+      >Fix-Bot</button>
+
+      <button
         id="tab-analytics"
         type="button"
         class="tab-btn"
@@ -493,7 +504,44 @@
       </section>
     </div>
 
-    <!-- TAB 5: MY STATS -->
+    <!-- TAB 5: FIX-BOT (GUIDED PRIVACY COACH + CURATED VIDEOS) -->
+    <div id="panel-fixbot" class="tab-panel" role="tabpanel" aria-labelledby="tab-fixbot" hidden>
+      <section class="page-section" aria-labelledby="fixbot-heading">
+        <div class="section-intro">
+          <div class="pane-head">
+            <div>
+              <h1 id="fixbot-heading">Fix-Bot</h1>
+              <p class="lead">
+                Friendly offline privacy coach. Say hi, ask about a leak or error, watch a curated video, and verify what you learned.
+              </p>
+            </div>
+            <button id="fixbotClearBtn" type="button" class="btn btn-secondary btn-sm">Clear Chat</button>
+          </div>
+        </div>
+
+        <div id="fixbotChips" class="example-row" role="group" aria-label="Choose a privacy topic"></div>
+
+        <div class="pane fixbot-pane">
+          <div id="fixbotThread" class="fixbot-thread" aria-live="polite"></div>
+
+          <form id="fixbotForm" class="inline-form fixbot-form" novalidate>
+            <label class="visually-hidden" for="fixbotInput">Ask Fix-Bot about a privacy topic</label>
+            <input
+              id="fixbotInput"
+              type="text"
+              class="text-input"
+              placeholder="Say hi, ask &quot;what am I doing wrong?&quot;, or paste a privacy/code-leak question..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="fixbotSendBtn" type="submit" class="btn btn-primary btn-sm">Send</button>
+          </form>
+          <p id="fixbotFeedback" class="feedback-line" aria-live="polite"></p>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 6: MY STATS -->
     <div id="panel-analytics" class="tab-panel" role="tabpanel" aria-labelledby="tab-analytics" hidden>
       <section class="page-section" aria-labelledby="analytics-heading">
         <div class="section-intro">
@@ -513,6 +561,27 @@
 
         <p id="storageNotice" class="advice-text" hidden></p>
         <p id="chartFallbackNotice" class="advice-text" hidden></p>
+
+        <article id="topIssueCard" class="pane top-issue-card" aria-labelledby="topIssueTitle">
+          <div class="pane-head">
+            <div>
+              <span class="top-issue-eyebrow">Top Issue &amp; Next Step</span>
+              <h2 id="topIssueTitle" class="top-issue-title">No leaks recorded yet</h2>
+            </div>
+            <div class="quiet-actions">
+              <span id="topIssueCount" class="status-text status-low">0 leaks</span>
+              <span id="topIssueVerifiedBadge" class="verified-badge" hidden>Concept Verified</span>
+            </div>
+          </div>
+          <p id="topIssueExplain" class="hint">
+            Hide details, clean a link, or check a repo to detect your weakest area automatically.
+          </p>
+          <div id="verifiedTopicsRow" class="verified-row" hidden></div>
+          <div class="main-actions">
+            <button id="topIssueFixbotBtn" type="button" class="btn btn-primary btn-sm">Ask Fix-Bot &amp; Watch Video →</button>
+            <button id="topIssueQuizBtn" type="button" class="btn btn-secondary btn-sm">Practice in Spot the leak →</button>
+          </div>
+        </article>
 
         <div class="split-grid">
           <div class="pane">
@@ -547,7 +616,7 @@
         </div>
       </section>
     </div>
-    <!-- TAB 6: SPOT THE LEAK QUIZ -->
+    <!-- TAB 7: SPOT THE LEAK QUIZ -->
     <div id="panel-quiz" class="tab-panel" role="tabpanel" aria-labelledby="tab-quiz" hidden>
       <section class="page-section" aria-labelledby="quiz-heading">
         <div class="section-intro">
@@ -566,12 +635,52 @@
           </div>
         </div>
 
+        <div id="quizFilterBar" class="pane quiz-verify-bar">
+          <div class="pane-head">
+            <div>
+              <h2 class="pane-title">Verify What You Watched</h2>
+              <p id="quizModeStatus" class="hint">Mode: All Questions (Random) — score 4/5 or higher on a topic quiz to earn Concept Verified.</p>
+            </div>
+            <span id="quizVerifiedBadge" class="verified-badge" hidden>Concept Verified</span>
+          </div>
+          <form id="quizFilterForm" class="quiz-filter-grid" novalidate>
+            <div class="quiz-field">
+              <label for="quizYoutubeInput" class="label-sm">YouTube URL (optional)</label>
+              <input
+                id="quizYoutubeInput"
+                type="url"
+                class="text-input"
+                placeholder="Paste a Fix-Bot YouTube link..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="quiz-field">
+              <label for="quizTopicInput" class="label-sm">Topic name</label>
+              <input
+                id="quizTopicInput"
+                type="text"
+                class="text-input"
+                placeholder="e.g., passwords, .env, API keys, Aadhaar, phones, UTM trackers"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="quiz-filter-actions">
+              <button id="quizGenerateBtn" type="submit" class="btn btn-primary btn-sm">Generate Topic Quiz</button>
+              <button id="quizAllBtn" type="button" class="btn btn-secondary btn-sm">All Questions (Random)</button>
+            </div>
+          </form>
+          <p id="quizFilterFeedback" class="feedback-line" aria-live="polite"></p>
+        </div>
+
         <div id="quizCard" class="pane narrow-pane">
           <p id="quizPromptText" class="quiz-prompt">Press <strong>Start quiz</strong> to begin a 5-question classroom challenge.</p>
           <div id="quizOptions" class="quiz-options"></div>
           <p id="quizExplanation" class="advice-text" hidden></p>
           <div class="main-actions">
             <button id="quizNextBtn" type="button" class="btn btn-secondary btn-sm" hidden>Next question</button>
+            <button id="quizAskFixbotBtn" type="button" class="btn btn-quiet btn-sm" hidden>Review in Fix-Bot →</button>
           </div>
         </div>
       </section>

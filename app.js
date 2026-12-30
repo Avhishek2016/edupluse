@@ -1647,6 +1647,10 @@
       el.totalPreventedCount.textContent = String(total);
     }
 
+    if (typeof renderTopIssueCard === "function") {
+      renderTopIssueCard(counts);
+    }
+
     const chartAvailable = typeof window.Chart === "function";
     if (!chartAvailable || !el.barChart || !el.doughnutChart) {
       showChartFallback(
@@ -2516,6 +2520,7 @@
     const scanResult = ghScanFiles(demoFiles);
     const sig = "demo|" + scanResult.filesScanned + "|" + scanResult.totalIssues;
 
+    saveGhSummaryStats(scanResult, true);
     ghRenderResults(scanResult, { isDemo: true, repoLabel: "Simulated demo data" });
     ghLogCountsOnce(scanResult, sig);
     announce("Demo scan complete. " + scanResult.totalIssues + " issues found in 3 simulated files.");
@@ -2682,6 +2687,7 @@
       if (notes.length > 0) {
         ghShowMessage(ghEl.notice, notes.join(" "));
       }
+      saveGhSummaryStats(scanResult, false);
       ghRenderResults(scanResult, { isDemo: false, repoLabel });
       ghLogCountsOnce(scanResult, signature);
       announce(
@@ -2753,7 +2759,7 @@
   /* --------------------------------------------------------------------------
    * SECTION 11: APP TABS, HASH ROUTING, CHART RESIZE & CROSS-TAB TOAST
    * -------------------------------------------------------------------------- */
-  const APP_TABS = ["sandbox", "blur", "links", "github", "analytics", "quiz"];
+  const APP_TABS = ["sandbox", "blur", "links", "github", "fixbot", "analytics", "quiz"];
   let activeTabKey = "sandbox";
   let toastTimer = null;
 
@@ -2981,11 +2987,17 @@
 
     const initialTab = getTabKeyFromHash(window.location.hash);
     activateTab(initialTab, { updateHash: false, focusTab: false });
-    const initialBtn = document.getElementById("tab-" + initialTab);
-    window.requestAnimationFrame(() => moveTabSlider(initialBtn));
-    window.addEventListener("resize", () => {
-      moveTabSlider(document.getElementById("tab-" + activeTabKey));
-    });
+    const syncSlider = () => {
+      window.requestAnimationFrame(() => {
+        moveTabSlider(document.getElementById("tab-" + activeTabKey));
+      });
+    };
+    window.requestAnimationFrame(syncSlider);
+    window.addEventListener("resize", syncSlider);
+    const tabListEl = document.querySelector(".tab-list");
+    if (tabListEl && typeof window.ResizeObserver === "function") {
+      new window.ResizeObserver(syncSlider).observe(tabListEl);
+    }
     initButtonRipples();
   }
 
@@ -3148,51 +3160,1166 @@
   }
 
   /* --------------------------------------------------------------------------
-   * SECTION 11C: INTERACTIVE "SPOT THE LEAK" 60-SECOND CLASSROOM QUIZ
+   * SECTION 11C: CONNECTED LEARNING FLOW (FIX-BOT, TOP ISSUE & TOPIC QUIZ)
    * -------------------------------------------------------------------------- */
+  const VERIFIED_STORAGE_KEY = "edushield_verified";
+  const QUIZ_PASS_SCORE = 4;
+
+  const LEARNING_CATEGORIES = [
+    {
+      key: "passwords",
+      label: "Passwords",
+      topicInput: "passwords",
+      summary: "Plain-text passwords or database URL credentials were pasted where AI logs or git history could capture them.",
+      userAsk: "Why are plain-text passwords risky and how do I fix them?",
+      riskText: "Pasting real passwords, passcodes, or database URLs (like postgres://user:pass@host) into AI chats or public repos exposes your accounts directly. Bots also scrape git commits within seconds—even after you delete a line later.",
+      fixTitle: "Safe fix — use environment variables or placeholders:",
+      fixCode: "# Never paste real passwords into AI chats or code\nDB_PASSWORD=<set-in-local-.env>\n# Share structure only:\npostgres://demoUser:[PASSWORD_BLOCKED]@db.example.edu:5432/app",
+      video: {
+        title: "How NOT to Store Passwords! — Computerphile",
+        channel: "Computerphile",
+        url: "https://www.youtube.com/watch?v=8ZtInClXe1Q&t=120s",
+        matchId: "8ZtInClXe1Q",
+        badge: "Starts at 02:00"
+      },
+      keywords: ["password", "passwd", "pwd", "passcode", "login", "credential", "postgres", "mongodb", "database url"]
+    },
+    {
+      key: "apiKeys",
+      label: "API Keys & .env",
+      topicInput: "API keys / .env",
+      summary: "API keys, access tokens, or high-entropy secrets can let anyone bill your account or access private data.",
+      userAsk: "How do I hide API keys and keep .env secrets off GitHub?",
+      riskText: "Hardcoded tokens (sk-..., ghp_..., AKIA..., JWTs, or custom high-entropy keys) give attackers direct programmatic access. Deleting the key from main.js is NOT enough—old commits stay in git history until you revoke and rotate the key.",
+      fixTitle: "Safe fix — move secrets into .env + .gitignore:",
+      fixCode: "# .gitignore\n.env\n.env.local\n\n# app.js (Node.js) — never hardcode the value\nconst apiKey = process.env.API_KEY;\n// Already pushed a real key? Revoke & rotate it first!",
+      video: {
+        title: "3.4 Hiding API Keys with Environment Variables (dotenv) & GitHub",
+        channel: "The Coding Train",
+        url: "https://www.youtube.com/watch?v=17UVejOw3zA&t=200s",
+        matchId: "17UVejOw3zA",
+        badge: "Starts at 03:20"
+      },
+      keywords: ["api", "key", "keys", ".env", "dotenv", "gitignore", "secret", "secrets", "token", "github", "jwt", "aws", "openai", "entropy", "private key"]
+    },
+    {
+      key: "ids",
+      label: "Indian IDs / PII",
+      topicInput: "Aadhaar / Indian IDs",
+      summary: "Government IDs, emails, roll numbers, or financial identifiers can be combined for identity theft and phishing.",
+      userAsk: "How do I protect my Aadhaar, PAN, UPI, and college ID details?",
+      riskText: "Sharing Aadhaar, PAN, Voter ID, Passport, Bank Account numbers, UPI handles, emails, or DOBs in AI prompts or unblurred ID photos permanently exposes personal records. Under India's DPDP Act ideas, minimize and mask personal data before sharing.",
+      fixTitle: "Safe fix — mask before sharing & use UIDAI Masked Aadhaar:",
+      fixCode: "Before: Aadhaar 2341 2341 2346, PAN ABCDE1234F, Roll 23B81A0501\nAfter:  Aadhaar [ID_HIDDEN], PAN [PAN_HIDDEN], Roll [ROLL_NO_HIDDEN]\nTip: Use Blur ID tab for photos + lock biometrics in mAadhaar.",
+      video: {
+        title: "UIDAI Masked Aadhaar & Biometric Lock Guides",
+        channel: "YouTube Search · Official & Awareness Videos",
+        url: "https://www.youtube.com/results?search_query=UIDAI+masked+aadhaar+lock+biometrics",
+        matchId: "",
+        badge: "Curated YouTube search"
+      },
+      keywords: ["aadhaar", "aadhar", "uidai", "pan", "pii", "id", "ids", "voter", "passport", "ifsc", "bank", "card", "dob", "upi", "roll", "email", "dpdp"]
+    },
+    {
+      key: "phones",
+      label: "Phone Numbers",
+      topicInput: "phone numbers",
+      summary: "Exposed mobile numbers invite spam, targeted phishing, OTP fraud, and SIM-swap takeover attempts.",
+      userAsk: "Why is sharing my phone number risky and how do I protect 2FA?",
+      riskText: "Your mobile number links directly to UPI, Aadhaar OTPs, WhatsApp, and bank alerts. Attackers combine leaked phone numbers with ID details for social engineering or SIM-swap attacks to intercept SMS OTP codes.",
+      fixTitle: "Safe fix — mask numbers & prefer authenticator apps over SMS:",
+      fixCode: "Before: Reach me at +91 98765 43210 (alt: 09876543210)\nAfter:  Reach me at [PHONE_HIDDEN] (alt: [PHONE_HIDDEN])\nTip: Use an authenticator app instead of SMS OTP where supported.",
+      video: {
+        title: "2FA: Two Factor Authentication — Computerphile",
+        channel: "Computerphile",
+        url: "https://www.youtube.com/watch?v=N91HbtDvULc&t=95s",
+        matchId: "N91HbtDvULc",
+        badge: "Starts at 01:35"
+      },
+      keywords: ["phone", "phones", "mobile", "number", "sms", "otp", "2fa", "sim", "swap", "whatsapp", "call", "+91"]
+    },
+    {
+      key: "trackers",
+      label: "Tracking Links",
+      topicInput: "UTM trackers",
+      summary: "Tracking tags like utm_*, fbclid, and gclid leak where you clicked from when you share links in class groups.",
+      userAsk: "What are UTM / fbclid tracking links and how do I clean them?",
+      riskText: "Links copied from WhatsApp, Instagram, email, or search ads often attach query tags (utm_source, fbclid, gclid, _ga, ref). Sharing those messy links lets third-party analytics correlate your clicks across campaigns and apps.",
+      fixTitle: "Safe fix — strip tracking params before sharing links:",
+      fixCode: "Before: https://example.edu/notes?topic=dpdp&utm_source=whatsapp&fbclid=IwAR123\nAfter:  https://example.edu/notes?topic=dpdp\nTip: Use the Clean link tab to strip trackers locally.",
+      video: {
+        title: "UTM & Link Tracking Privacy Guides",
+        channel: "YouTube Search · Privacy Explainers",
+        url: "https://www.youtube.com/results?search_query=UTM+tracking+parameters+privacy+explained",
+        matchId: "",
+        badge: "Curated YouTube search"
+      },
+      keywords: ["utm", "tracker", "trackers", "tracking", "fbclid", "gclid", "msclkid", "igshid", "_ga", "ref", "url", "link", "links"]
+    }
+  ];
+
+  const LEARNING_MAP = LEARNING_CATEGORIES.reduce((acc, cat) => {
+    acc[cat.key] = cat;
+    return acc;
+  }, Object.create(null));
+
+  const QUESTION_BANK = [
+    // passwords (6)
+    {
+      cat: "passwords",
+      prompt: "const db = 'postgres" + "://user:" + "Campus99" + "@db.edu/app';\nconst port = 5432;",
+      options: ["Port number 5432", "Embedded password inside the database URL", "Nothing is sensitive"],
+      answer: 1,
+      why: "Connection URLs often embed real passwords between ':' and '@'. EduShield masks only the password segment."
+    },
+    {
+      cat: "passwords",
+      prompt: "Help debug login:\nmy password is: FakePass#99",
+      options: ["Keep it — 'is:' stops scanners", "Mask FakePass#99 before sharing with AI", "Only uppercase passwords leak"],
+      answer: 1,
+      why: "Value-only masking replaces the secret after 'is:' while keeping the readable sentence intact."
+    },
+    {
+      cat: "passwords",
+      prompt: "postgres://demo:p@ss99@host:5432/app",
+      options: ["Only 'p' is the password", "Only 'ss99' is the password", "The entire 'p@ss99' segment is the password"],
+      answer: 2,
+      why: "Passwords can contain '@'. The delimiter before the hostname is the last '@' before '/'."
+    },
+    {
+      cat: "passwords",
+      prompt: "Which snippet is safe to paste into an AI chat?",
+      options: ["DB_PASSWORD=Campus#2026", "if (password == userInput)", "pwd: mySecret99"],
+      answer: 1,
+      why: "Equality comparisons like 'password == userInput' contain no actual secret value."
+    },
+    {
+      cat: "passwords",
+      prompt: "Why do password managers beat reusing one strong password?",
+      options: ["Reused passwords fail against credential stuffing after any site breach", "Shorter passwords are always stronger", "Browsers block password reuse automatically"],
+      answer: 0,
+      why: "A breach at one minor site exposes every other account sharing that same password."
+    },
+    {
+      cat: "passwords",
+      prompt: "What should you share when asking AI to debug a broken .env config?",
+      options: ["Your real DB_PASSWORD value", "A masked placeholder like DB_PASSWORD=<set-in-env>", "A screenshot of your password vault"],
+      answer: 1,
+      why: "Always replace real credentials with placeholders while keeping the key name and structure."
+    },
+
+    // apiKeys & .env / GitHub secret hygiene (6)
+    {
+      cat: "apiKeys",
+      prompt: "Debug this JS error:\nconst config = { api_secret: 'x9K2mP7qR4tV8wZ1nB5c' };",
+      options: ["High-entropy custom secret value", "The variable name 'config'", "No leak because it doesn't start with sk-"],
+      answer: 0,
+      why: "Known prefixes aren't enough — Shannon entropy flags random-looking custom secrets inside secret-like assignments."
+    },
+    {
+      cat: "apiKeys",
+      prompt: "I deleted my leaked GitHub token from main.js and pushed again.\nAm I safe now?",
+      options: ["Yes, it's gone from GitHub", "No — revoke/rotate the token because it's still in git history", "Only if I rename the file"],
+      answer: 1,
+      why: "Always revoke and rotate leaked keys first. Old commits keep the secret until git history is rewritten."
+    },
+    {
+      cat: "apiKeys",
+      prompt: "Which file should be added to .gitignore BEFORE your first commit?",
+      options: ["README.md", ".env", "package.json"],
+      answer: 1,
+      why: ".env holds real secrets and API keys. Commit an empty .env.example instead so teammates know required names."
+    },
+    {
+      cat: "apiKeys",
+      prompt: "Which line is safe to commit to a public GitHub repo?",
+      options: ["const key = process.env.API_KEY;", "const key = 'sk-proj-AbCdEf1234567890';", "AWS_SECRET_ACCESS_KEY=DemoSecretAbCdEf12345"],
+      answer: 0,
+      why: "Reading secrets from process.env keeps the real value outside source control."
+    },
+    {
+      cat: "apiKeys",
+      prompt: "A teammate already pushed .env by mistake. Adding .env to .gitignore now will:",
+      options: ["Automatically erase it from past commits", "Stop tracking future changes only — it stays in history", "Revoke the API key on the provider dashboard"],
+      answer: 1,
+      why: ".gitignore only ignores untracked files. Run git rm --cached .env, rotate the key, and clean history."
+    },
+    {
+      cat: "apiKeys",
+      prompt: "Why should you commit .env.example alongside a gitignored .env?",
+      options: ["It encrypts .env automatically", "It documents required variable names with blank/fake values", "It disables GitHub rate limits"],
+      answer: 1,
+      why: ".env.example lets others run your project safely without ever seeing real secret values."
+    },
+
+    // ids (Indian IDs / PII) (6)
+    {
+      cat: "ids",
+      prompt: "My order number is 100020003000.\nMy Aadhaar is 2341 2341 2346.",
+      options: ["Only the order number", "Both numbers are identical risk", "Only 2341 2341 2346 (passes Verhoeff checksum)"],
+      answer: 2,
+      why: "Verhoeff checksum validation catches real Aadhaar patterns while ignoring random 12-digit order numbers."
+    },
+    {
+      cat: "ids",
+      prompt: "Send my refund to student.demo@okaxis\nUse CSS @media (max-width: 768px)",
+      options: ["Only @media", "Only student.demo@okaxis (UPI handle)", "Both are emails"],
+      answer: 1,
+      why: "Indian UPI handles like @okaxis expose payment identifiers, while CSS @media rules are harmless code."
+    },
+    {
+      cat: "ids",
+      prompt: "Which Aadhaar copy is safest to submit when only identity proof is needed?",
+      options: ["Unmasked full 12-digit PDF", "UIDAI Masked Aadhaar (shows last 4 digits only)", "A photo posted in a group chat"],
+      answer: 1,
+      why: "UIDAI Masked Aadhaar hides the first 8 digits while keeping verification valid where full UID isn't required."
+    },
+    {
+      cat: "ids",
+      prompt: "Which item in this note is a sensitive financial ID?\nPAN: ABCDE1234F | Year: 2026 | Project date: 15/08/2026",
+      options: ["Year 2026", "Project date 15/08/2026", "PAN ABCDE1234F"],
+      answer: 2,
+      why: "Uppercase AAAAA9999A matches Indian PAN format. Plain years and project dates are harmless."
+    },
+    {
+      cat: "ids",
+      prompt: "Card: 4532 0151 1283 0366\nRef: 4532 0151 1283 0367",
+      options: ["4532 0151 1283 0366 passes the Luhn payment-card checksum", "Neither can be checked locally", "4532 0151 1283 0367 is a valid Visa card"],
+      answer: 0,
+      why: "EduShield runs Luhn validation before 12-digit ID rules so full card numbers are masked cleanly."
+    },
+    {
+      cat: "ids",
+      prompt: "Before uploading a student ID photo to an AI tool, what should you do?",
+      options: ["Upload the original clear photo", "Blur the photo and personal text locally in browser memory", "Rename the file to final.png"],
+      answer: 1,
+      why: "Renaming a file hides nothing. Local canvas blur removes visual PII before the image leaves your device."
+    },
+
+    // phones (6)
+    {
+      cat: "phones",
+      prompt: "Which line leaks a valid Indian mobile number?",
+      options: ["Call 09876543210 for notes", "Bug #404 on line 12", "Submitted in 2026"],
+      answer: 0,
+      why: "Leading-0 Indian numbers like 09876543210 are valid mobile numbers and should be masked."
+    },
+    {
+      cat: "phones",
+      prompt: "Why is an authenticator app safer than SMS OTP?",
+      options: ["SMS can be intercepted via SIM-swap attacks", "Authenticator apps share your number publicly", "SMS never expires"],
+      answer: 0,
+      why: "SIM swapping hijacks your phone number and redirects SMS OTPs straight to an attacker."
+    },
+    {
+      cat: "phones",
+      prompt: "Your phone suddenly shows 'No Service' while friends nearby on the same carrier have full signal. Best first step?",
+      options: ["Ignore it for a week", "Call your telecom carrier and bank immediately to check for a SIM swap", "Post your phone number asking for help"],
+      answer: 1,
+      why: "Unexpected loss of signal is a classic SIM-swap warning sign. Check your carrier and freeze bank access immediately."
+    },
+    {
+      cat: "phones",
+      prompt: "Which phone-number format should be masked before pasting into AI?",
+      options: ["+91 98765 43210 only", "09876543210 only", "Both +91 and leading-0 / 10-digit formats"],
+      answer: 2,
+      why: "Indian mobile numbers appear in +91, spaced, hyphenated, and leading-0 forms — all should be masked."
+    },
+    {
+      cat: "phones",
+      prompt: "A caller asks for an OTP 'to cancel a wrong UPI transfer.' What should you do?",
+      options: ["Read the OTP aloud quickly", "Never share OTPs — hang up and verify in your official app", "Send a screenshot of the SMS"],
+      answer: 1,
+      why: "No bank or UPI app ever asks for your OTP over a call or message."
+    },
+    {
+      cat: "phones",
+      prompt: "In India, which helpline should you call immediately after financial cyber fraud?",
+      options: ["1930 (National Cyber Crime Helpline)", "100 only next month", "DM a random account on social media"],
+      answer: 0,
+      why: "Calling 1930 within the golden hour maximizes the chance of freezing fraudulent transfers."
+    },
+
+    // trackers (6)
+    {
+      cat: "trackers",
+      prompt: "Which parameter is safe to KEEP so a page still loads the right content?",
+      options: ["topic=dpdp-act", "fbclid=IwAR123abc", "utm_source=whatsapp"],
+      answer: 0,
+      why: "Functional params like topic= select content; fbclid and utm_source are tracking tags."
+    },
+    {
+      cat: "trackers",
+      prompt: "Which parameters should you strip from https://site.edu/a?id=5&utm_medium=social&gclid=Cj0&_ga=2.1 ?",
+      options: ["id=5 only", "utm_medium, gclid, and _ga", "The entire domain name"],
+      answer: 1,
+      why: "Keep id=5 so the link works; strip utm_*, gclid, and _ga to remove tracking metadata."
+    },
+    {
+      cat: "trackers",
+      prompt: "Why should you NEVER put a student's name or email inside utm_campaign?",
+      options: ["It sends personal data (PII) into third-party analytics", "UTMs only accept numbers", "It breaks HTTPS encryption"],
+      answer: 0,
+      why: "Putting PII in query params leaks identities into browser history, server logs, and analytics dashboards."
+    },
+    {
+      cat: "trackers",
+      prompt: "What happens if you strip &si=... from a YouTube watch?v=VIDEO_ID link?",
+      options: ["The video still plays cleanly without share tracking", "The video gets deleted", "YouTube blocks your IP"],
+      answer: 0,
+      why: "Only watch?v=VIDEO_ID is needed to load the video; share-tracking tags like si= can be removed safely."
+    },
+    {
+      cat: "trackers",
+      prompt: "What does fbclid or msclkid inside a shared URL indicate?",
+      options: ["It's an encrypted password", "An ad/click identifier used to attribute your visit", "A required security certificate"],
+      answer: 1,
+      why: "Click IDs let ad networks tie your click back to a specific ad session across websites."
+    },
+    {
+      cat: "trackers",
+      prompt: "How does EduShield's Clean link tab remove trackers?",
+      options: ["Uploads the URL to a remote API", "Parses and strips parameters locally via the browser URL API", "Shortens it with a third-party tracker"],
+      answer: 1,
+      why: "Everything runs locally in memory with zero servers and adds only the integer count to My stats."
+    }
+  ];
+
+  const GH_SUMMARY_KEY = "edushield_gh_summary";
+
+  function saveGhSummaryStats(scanResult, isDemo) {
+    if (!scanResult) return;
+    try {
+      const payload = {
+        filesScanned: Number(scanResult.filesScanned) || 0,
+        totalIssues: Number(scanResult.totalIssues) || 0,
+        riskLevel: String(scanResult.riskLevel || "LOW"),
+        isDemo: Boolean(isDemo)
+      };
+      window.localStorage.setItem(GH_SUMMARY_KEY, JSON.stringify(payload));
+    } catch (_err) {
+      // Ignore storage errors
+    }
+  }
+
+  function loadGhSummaryStats() {
+    try {
+      const raw = window.localStorage.getItem(GH_SUMMARY_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return null;
+      return {
+        filesScanned: Number(parsed.filesScanned) || 0,
+        totalIssues: Number(parsed.totalIssues) || 0,
+        riskLevel: String(parsed.riskLevel || "LOW"),
+        isDemo: Boolean(parsed.isDemo)
+      };
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  let activeFixBotCategory = "passwords";
+  let fixBotInitialized = false;
+  let fixBotThinkTimer = null;
+  let activeQuizCategory = null; // null => All Questions (Random)
+  let quizController = null;
+
+  function loadVerifiedMap() {
+    const clean = { passwords: false, apiKeys: false, ids: false, phones: false, trackers: false };
+    try {
+      const raw = window.localStorage.getItem(VERIFIED_STORAGE_KEY);
+      if (!raw) return clean;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        LEARNING_CATEGORIES.forEach((c) => {
+          clean[c.key] = Boolean(parsed[c.key]);
+        });
+      }
+    } catch (_err) {
+      // Ignore storage errors
+    }
+    return clean;
+  }
+
+  function saveVerifiedCategory(catKey) {
+    if (!LEARNING_MAP[catKey]) return;
+    const next = loadVerifiedMap();
+    next[catKey] = true;
+    try {
+      window.localStorage.setItem(VERIFIED_STORAGE_KEY, JSON.stringify(next));
+    } catch (_err) {
+      // Ignore storage errors
+    }
+    renderTopIssueCard(loadCounts());
+    renderFixBotChips();
+    updateQuizVerifiedBadge();
+  }
+
+  function getLearningCategoryCounts(counts) {
+    const c = counts || loadCounts();
+    return {
+      passwords: Number(c.password) || 0,
+      apiKeys: Number(c.secrets) || 0,
+      ids: (Number(c.id) || 0) + (Number(c.rollNo) || 0) + (Number(c.email) || 0),
+      phones: Number(c.phone) || 0,
+      trackers: Number(c.trackers) || 0
+    };
+  }
+
+  function getWeakestCategory(counts) {
+    const mapped = getLearningCategoryCounts(counts);
+    let bestKey = null;
+    let bestVal = 0;
+    LEARNING_CATEGORIES.forEach((cat) => {
+      if (mapped[cat.key] > bestVal) {
+        bestVal = mapped[cat.key];
+        bestKey = cat.key;
+      }
+    });
+    return bestKey ? { key: bestKey, count: bestVal, info: LEARNING_MAP[bestKey] } : null;
+  }
+
+  function matchLearningTopic(topicText, youtubeUrl) {
+    const rawUrl = String(youtubeUrl || "").trim();
+    if (rawUrl) {
+      for (let i = 0; i < LEARNING_CATEGORIES.length; i += 1) {
+        const cat = LEARNING_CATEGORIES[i];
+        if (cat.video.matchId && rawUrl.indexOf(cat.video.matchId) !== -1) {
+          return cat.key;
+        }
+        if (rawUrl === cat.video.url) {
+          return cat.key;
+        }
+        try {
+          const u1 = new URL(rawUrl);
+          const u2 = new URL(cat.video.url);
+          if (u1.hostname === u2.hostname && u1.pathname === u2.pathname && u1.searchParams.get("search_query") && u1.searchParams.get("search_query") === u2.searchParams.get("search_query")) {
+            return cat.key;
+          }
+        } catch (_err) {
+          // Ignore malformed pasted URL
+        }
+      }
+    }
+
+    const q = String(topicText || "").trim().toLowerCase();
+    if (!q) return null;
+    for (let i = 0; i < LEARNING_CATEGORIES.length; i += 1) {
+      const cat = LEARNING_CATEGORIES[i];
+      if (cat.key.toLowerCase() === q || cat.label.toLowerCase() === q || cat.topicInput.toLowerCase() === q) {
+        return cat.key;
+      }
+    }
+    let bestCat = null;
+    let bestHits = 0;
+    LEARNING_CATEGORIES.forEach((cat) => {
+      let hits = 0;
+      cat.keywords.forEach((kw) => {
+        if (q.indexOf(kw) !== -1) hits += 1;
+      });
+      if (hits > bestHits) {
+        bestHits = hits;
+        bestCat = cat.key;
+      }
+    });
+    return bestCat;
+  }
+
+  function renderTopIssueCard(counts) {
+    const titleEl = document.getElementById("topIssueTitle");
+    const countEl = document.getElementById("topIssueCount");
+    const explainEl = document.getElementById("topIssueExplain");
+    const badgeEl = document.getElementById("topIssueVerifiedBadge");
+    const verifiedRow = document.getElementById("verifiedTopicsRow");
+    const fixbotBtn = document.getElementById("topIssueFixbotBtn");
+    const quizBtn = document.getElementById("topIssueQuizBtn");
+    if (!titleEl || !countEl || !explainEl) return;
+
+    const weakest = getWeakestCategory(counts);
+    const verified = loadVerifiedMap();
+    const targetKey = weakest ? weakest.key : "passwords";
+
+    if (weakest) {
+      titleEl.textContent = weakest.info.label;
+      countEl.textContent = weakest.count + (weakest.count === 1 ? " leak" : " leaks");
+      countEl.className = "status-text " + (weakest.key === "passwords" || weakest.key === "apiKeys" ? "status-high" : "status-warn");
+      explainEl.textContent = weakest.info.summary;
+      if (badgeEl) badgeEl.hidden = !verified[weakest.key];
+    } else {
+      titleEl.textContent = "No leaks recorded yet";
+      countEl.textContent = "0 leaks";
+      countEl.className = "status-text status-low";
+      explainEl.textContent = "Hide details, clean a link, or check a repo to detect your weakest area automatically — or start learning Passwords now.";
+      if (badgeEl) badgeEl.hidden = true;
+    }
+
+    if (verifiedRow) {
+      verifiedRow.textContent = "";
+      const verifiedCats = LEARNING_CATEGORIES.filter((c) => verified[c.key]);
+      if (verifiedCats.length > 0) {
+        verifiedCats.forEach((cat) => {
+          const pill = document.createElement("span");
+          pill.className = "verified-badge";
+          pill.textContent = cat.label + " Verified";
+          verifiedRow.appendChild(pill);
+        });
+        verifiedRow.hidden = false;
+      } else {
+        verifiedRow.hidden = true;
+      }
+    }
+
+    if (fixbotBtn) {
+      fixbotBtn.onclick = () => openFixBotFor(targetKey);
+    }
+    if (quizBtn) {
+      quizBtn.onclick = () => openQuizFor(targetKey, "");
+    }
+  }
+
+  function renderFixBotChips() {
+    const container = document.getElementById("fixbotChips");
+    if (!container) return;
+    const verified = loadVerifiedMap();
+    container.textContent = "";
+
+    const label = document.createElement("span");
+    label.className = "example-label";
+    label.textContent = "Topics:";
+    container.appendChild(label);
+
+    LEARNING_CATEGORIES.forEach((cat) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-quiet";
+      if (cat.key === activeFixBotCategory) btn.classList.add("is-selected");
+      if (verified[cat.key]) btn.classList.add("is-verified");
+      btn.textContent = verified[cat.key] ? "✓ " + cat.label : cat.label;
+      btn.addEventListener("click", () => {
+        showFixBotCategory(cat.key, cat.userAsk);
+      });
+      container.appendChild(btn);
+    });
+  }
+
+  function buildVideoCardNode(cat) {
+    const fb = document.getElementById("fixbotFeedback");
+    const vCard = document.createElement("div");
+    vCard.className = "video-card";
+    const vTop = document.createElement("div");
+    vTop.className = "video-card-top";
+    const vMeta = document.createElement("div");
+    vMeta.className = "video-card-meta";
+    const vTitle = document.createElement("span");
+    vTitle.className = "video-title";
+    vTitle.textContent = cat.video.title;
+    const vChan = document.createElement("span");
+    vChan.className = "video-channel";
+    vChan.textContent = cat.video.channel;
+    vMeta.appendChild(vTitle);
+    vMeta.appendChild(vChan);
+    const tsBadge = document.createElement("span");
+    tsBadge.className = "timestamp-badge";
+    tsBadge.textContent = cat.video.badge;
+    vTop.appendChild(vMeta);
+    vTop.appendChild(tsBadge);
+
+    const vActions = document.createElement("div");
+    vActions.className = "video-card-actions";
+    const watchLink = document.createElement("a");
+    watchLink.className = "btn btn-secondary btn-sm";
+    watchLink.href = cat.video.url;
+    watchLink.target = "_blank";
+    watchLink.rel = "noopener noreferrer";
+    watchLink.textContent = "Watch on YouTube";
+
+    const copyTestBtn = document.createElement("button");
+    copyTestBtn.type = "button";
+    copyTestBtn.className = "btn btn-primary btn-sm";
+    copyTestBtn.textContent = "Copy link & test in Spot the leak →";
+    copyTestBtn.addEventListener("click", async () => {
+      const ok = await copyTextSafely(cat.video.url);
+      if (fb) fb.textContent = ok ? "YouTube link copied! Opening Spot the leak…" : "Opening Spot the leak…";
+      openQuizFor(cat.key, cat.video.url);
+    });
+
+    vActions.appendChild(watchLink);
+    vActions.appendChild(copyTestBtn);
+    vCard.appendChild(vTop);
+    vCard.appendChild(vActions);
+    return vCard;
+  }
+
+  function appendUserBubble(text) {
+    const thread = document.getElementById("fixbotThread");
+    if (!thread) return;
+    const userMsg = document.createElement("div");
+    userMsg.className = "chat-msg chat-msg-user";
+    const userRole = document.createElement("span");
+    userRole.className = "chat-role";
+    userRole.textContent = "You";
+    const userText = document.createElement("p");
+    userText.className = "chat-body";
+    userText.textContent = text;
+    userMsg.appendChild(userRole);
+    userMsg.appendChild(userText);
+    thread.appendChild(userMsg);
+    thread.scrollTop = thread.scrollHeight;
+  }
+
+  function appendBotBubble(payload) {
+    const thread = document.getElementById("fixbotThread");
+    if (!thread || !payload) return;
+
+    const botMsg = document.createElement("div");
+    botMsg.className = "chat-msg chat-msg-bot";
+    const botRole = document.createElement("span");
+    botRole.className = "chat-role";
+    botRole.textContent = "Fix-Bot · Offline Privacy Coach";
+    botMsg.appendChild(botRole);
+
+    if (payload.heading) {
+      const heading = document.createElement("h2");
+      heading.className = "chat-heading";
+      heading.textContent = payload.heading;
+      botMsg.appendChild(heading);
+    }
+
+    if (payload.body) {
+      const bodyP = document.createElement("p");
+      bodyP.className = "chat-body";
+      bodyP.textContent = payload.body;
+      botMsg.appendChild(bodyP);
+    }
+
+    if (Array.isArray(payload.bullets) && payload.bullets.length > 0) {
+      const ul = document.createElement("ul");
+      ul.className = "chat-list";
+      payload.bullets.forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        ul.appendChild(li);
+      });
+      botMsg.appendChild(ul);
+    }
+
+    if (payload.code) {
+      if (payload.codeTitle) {
+        const cLabel = document.createElement("p");
+        cLabel.className = "label-sm";
+        cLabel.textContent = payload.codeTitle;
+        botMsg.appendChild(cLabel);
+      }
+      const pre = document.createElement("pre");
+      pre.className = "chat-code";
+      const code = document.createElement("code");
+      code.textContent = payload.code;
+      pre.appendChild(code);
+      botMsg.appendChild(pre);
+    }
+
+    if (payload.videoCatKey && LEARNING_MAP[payload.videoCatKey]) {
+      botMsg.appendChild(buildVideoCardNode(LEARNING_MAP[payload.videoCatKey]));
+    }
+
+    if (Array.isArray(payload.suggestions) && payload.suggestions.length > 0) {
+      const sugRow = document.createElement("div");
+      sugRow.className = "chat-suggestions";
+      payload.suggestions.forEach((sug) => {
+        const sBtn = document.createElement("button");
+        sBtn.type = "button";
+        sBtn.className = "btn-quiet";
+        sBtn.textContent = sug.label;
+        sBtn.addEventListener("click", () => {
+          if (typeof sug.action === "function") {
+            sug.action();
+          } else {
+            sendFixBotUserMessage(sug.prompt || sug.label);
+          }
+        });
+        sugRow.appendChild(sBtn);
+      });
+      botMsg.appendChild(sugRow);
+    }
+
+    thread.appendChild(botMsg);
+    thread.scrollTop = thread.scrollHeight;
+  }
+
+  function showThinkingBubble() {
+    const thread = document.getElementById("fixbotThread");
+    if (!thread) return null;
+    const bubble = document.createElement("div");
+    bubble.className = "chat-msg chat-msg-bot chat-msg-thinking";
+    bubble.setAttribute("aria-label", "Fix-Bot is thinking");
+
+    const dots = document.createElement("span");
+    dots.className = "thinking-dots";
+    dots.setAttribute("aria-hidden", "true");
+    dots.appendChild(document.createElement("span"));
+    dots.appendChild(document.createElement("span"));
+    dots.appendChild(document.createElement("span"));
+
+    const text = document.createElement("span");
+    text.textContent = "Thinking...";
+
+    bubble.appendChild(dots);
+    bubble.appendChild(text);
+    thread.appendChild(bubble);
+    thread.scrollTop = thread.scrollHeight;
+    return bubble;
+  }
+
+  function buildStatsReply() {
+    const counts = loadCounts();
+    const mapped = getLearningCategoryCounts(counts);
+    const total =
+      (Number(counts.email) || 0) +
+      (Number(counts.phone) || 0) +
+      (Number(counts.rollNo) || 0) +
+      (Number(counts.id) || 0) +
+      (Number(counts.password) || 0) +
+      (Number(counts.trackers) || 0) +
+      (Number(counts.secrets) || 0);
+    const weakest = getWeakestCategory(counts);
+    const gh = loadGhSummaryStats();
+    const verified = loadVerifiedMap();
+
+    const bullets = LEARNING_CATEGORIES.map((c) => {
+      const mark = verified[c.key] ? " (Verified)" : "";
+      return c.label + ": " + mapped[c.key] + mark;
+    });
+    if (gh && gh.filesScanned > 0) {
+      bullets.push(
+        "Last repo scan" + (gh.isDemo ? " (demo)" : "") + ": " +
+        gh.totalIssues + " issue(s) across " + gh.filesScanned + " file(s) — Risk " + gh.riskLevel
+      );
+    }
+
+    if (!weakest || total === 0) {
+      return {
+        heading: "Your stats look spotless so far!",
+        body: "You have 0 leaks saved locally right now. Paste a draft in Hide details, clean a URL, or run Check repo so I can pinpoint your weakest area.",
+        bullets,
+        suggestions: [
+          { label: "Hide .env / .gitignore", prompt: "how do I hide .env" },
+          { label: "Leaked API key", prompt: "I leaked my API key" },
+          { label: "Practice in Spot the leak", action: () => openQuizFor("passwords", "") }
+        ]
+      };
+    }
+
+    activeFixBotCategory = weakest.key;
+    renderFixBotChips();
+    return {
+      heading: "Your weakest area right now: " + weakest.info.label + " (" + weakest.count + (weakest.count === 1 ? " leak" : " leaks") + ")",
+      body: weakest.info.summary + " Total items hidden locally: " + total + ".",
+      bullets,
+      videoCatKey: weakest.key,
+      suggestions: [
+        { label: "How to fix " + weakest.info.label, prompt: weakest.info.userAsk },
+        { label: "Practice in Spot the leak →", action: () => openQuizFor(weakest.key, weakest.info.video.url) }
+      ]
+    };
+  }
+
+  function resolveFixBotReply(rawText) {
+    const msg = String(rawText || "").toLowerCase().trim();
+
+    // 1. Greetings
+    if (/^(?:hi+|hello+|hey+|yo+|sup|hiya|namaste|hola|good\s+(?:morning|afternoon|evening|night))\b[!.,?\s]*$/i.test(msg)) {
+      return {
+        heading: "Hey there! 👋",
+        body: "Hi! I'm Fix-Bot, your local EduShield assistant. Tell me what error or privacy problem you're facing, or pick a quick topic below.",
+        suggestions: [
+          { label: "Hide my email", prompt: "how do I hide an email address" },
+          { label: "Hide .env / .gitignore", prompt: "how do I hide .env with .gitignore" },
+          { label: "Leaked API key", prompt: "I accidentally leaked my API key" },
+          { label: "What am I doing wrong?", prompt: "what am I doing wrong?" }
+        ]
+      };
+    }
+
+    // 2. Small-talk / polite messages
+    if (/^(?:thanks|thank\s+you|thx|ty|tysm|many\s+thanks)\b/i.test(msg)) {
+      return {
+        body: "You're welcome! Mask first, never commit .env, and rotate any leaked key right away. Want to test yourself?",
+        suggestions: [
+          { label: "What am I doing wrong?", prompt: "my stats" },
+          { label: "Spot the leak quiz →", action: () => activateTab("quiz", { updateHash: true, focusTab: false }) }
+        ]
+      };
+    }
+
+    if (/^(?:bye+|goodbye|see\s+ya|cya|later|ttyl)\b/i.test(msg)) {
+      return {
+        body: "Bye! Stay safe before sharing prompts or pushing code. Come back anytime you need a quick fix."
+      };
+    }
+
+    if (/^(?:ok+|okay+|cool|great|nice|got\s+it|awesome|makes\s+sense|sure|yup|yep|done)\b[!.,?\s]*$/i.test(msg)) {
+      return {
+        body: "Awesome! Let me know if you hit another secret leak, or check your stats to see what to verify next.",
+        suggestions: [
+          { label: "Check my stats", prompt: "what am I doing wrong?" },
+          { label: "Show a video", prompt: "show me a video" }
+        ]
+      };
+    }
+
+    if (/\b(?:who\s+are\s+you|what\s+are\s+you|what\s+can\s+you\s+do|help\s*me?|capabilities)\b/i.test(msg)) {
+      return {
+        heading: "I'm Fix-Bot — 100% offline",
+        body: "I run entirely in your browser (no backend, no external AI APIs). Ask me about:",
+        bullets: [
+          "Masking emails, phone numbers, Aadhaar/PAN/UPI & college IDs",
+          "Hiding .env files with .gitignore & untrack commands",
+          "Revoking leaked API keys, tokens, and hardcoded passwords",
+          "Stripping UTM / fbclid / gclid tracking links",
+          "Reading your live EduShield stats & recommending a video + quiz"
+        ],
+        suggestions: [
+          { label: "What am I doing wrong?", prompt: "what am I doing wrong?" },
+          { label: "Hide .env / .gitignore", prompt: "how do I hide .env" },
+          { label: "Hide my email", prompt: "how do I mask email" }
+        ]
+      };
+    }
+
+    // 3. Stats / "What am I doing wrong?"
+    if (/\b(?:my\s+stats?|what\s+am\s+i\s+doing\s+wrong|weak(?:est)?\s*(?:area|spot|category)?|my\s+leaks?|my\s+report|my\s+score|summary|audit)\b/i.test(msg)) {
+      return buildStatsReply();
+    }
+
+    // 4. YouTube / Video requests (match mentioned topic or fall back to active discussion topic)
+    if (/\b(?:video|youtube|watch|tutorial|clip|timestamp|lecture)\b/i.test(msg)) {
+      const mentioned = matchLearningTopic(msg, "");
+      const targetKey = mentioned || activeFixBotCategory || "passwords";
+      activeFixBotCategory = targetKey;
+      renderFixBotChips();
+      return {
+        heading: "Here's the curated guide for " + LEARNING_MAP[targetKey].label,
+        body: "Watch the video below, then click 'Copy link & test in Spot the leak' to verify what you learned.",
+        videoCatKey: targetKey
+      };
+    }
+
+    // 5. Hide / mask email (distinct regex example + placeholder tip)
+    if (/\b(?:email|e-mail|gmail|mail\s+address|outlook|yahoo)\b/i.test(msg)) {
+      activeFixBotCategory = "ids";
+      renderFixBotChips();
+      return {
+        heading: "How to hide & mask email addresses",
+        body: "Never paste real student or personal emails into AI prompts or public READMEs. Replace them with a safe placeholder like student@example.edu or [EMAIL_HIDDEN] using a client-side regex:",
+        codeTitle: "JavaScript regex masking example:",
+        code: "const emailRegex = /\\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}\\b/g;\nconst safeText = rawText.replace(emailRegex, \"[EMAIL_HIDDEN]\");\n\n// Placeholder tip for AI prompts:\n// Before: Contact rahul.demo@college.edu\n// After:  Contact student@example.edu (or [EMAIL_HIDDEN])",
+        videoCatKey: "ids",
+        suggestions: [
+          { label: "Mask phone numbers", prompt: "how do I hide phone numbers" },
+          { label: "Hide Indian IDs / Aadhaar", prompt: "how to protect Aadhaar" }
+        ]
+      };
+    }
+
+    // 6. Hide .env / .gitignore (exact commands!)
+    if (/(?:\.env|dotenv|git\s*ignore|cached|untrack|env\s+file|environment\s+file)/i.test(msg)) {
+      activeFixBotCategory = "apiKeys";
+      renderFixBotChips();
+      return {
+        heading: "How to hide .env files with .gitignore",
+        body: "Keep real credentials in a local .env file that Git ignores. If you already committed .env earlier, adding it to .gitignore won't untrack it—run git rm --cached .env first and rotate any exposed secrets.",
+        codeTitle: "Exact .gitignore entries & Git commands:",
+        code: "# 1. Add to .gitignore in your project root\n.env\n.env.local\n.env.*.local\n\n# 2. If .env was already tracked/committed:\ngit rm --cached .env\ngit commit -m \"Stop tracking .env\"\n\n# 3. Commit an empty template instead (.env.example)\nAPI_KEY=\nDB_PASSWORD=",
+        videoCatKey: "apiKeys",
+        suggestions: [
+          { label: "I already leaked an API key", prompt: "I leaked my API key" },
+          { label: "Hardcoded password fix", prompt: "how do I fix a hardcoded password" }
+        ]
+      };
+    }
+
+    // 7. Leaked API key / token / secret
+    if (/\b(?:api\s*key|apikey|token|secret|sk-|ghp_|github_pat|akia|asia|aws|openai|anthropic|gemini|jwt|private\s*key|pem|leaked\s+key|pushed\s+key|compromised)\b/i.test(msg)) {
+      activeFixBotCategory = "apiKeys";
+      renderFixBotChips();
+      return {
+        heading: "Fix a leaked API key or token (3 steps)",
+        body: "Bots scrape public GitHub commits within seconds. Simply deleting the line from your code leaves the secret inside git history—follow this exact order:",
+        bullets: [
+          "1. Revoke / rotate the exposed key immediately in your provider dashboard.",
+          "2. Move the new key into a gitignored .env file (never hardcode it).",
+          "3. Read it via process.env.API_KEY (Node) or os.getenv('API_KEY') (Python)."
+        ],
+        codeTitle: "Safe pattern:",
+        code: "// Node.js — keep the value inside .env only\nconst apiKey = process.env.API_KEY;\n\n# Python\nimport os\napi_key = os.getenv(\"API_KEY\")",
+        videoCatKey: "apiKeys",
+        suggestions: [
+          { label: "Hide .env / .gitignore", prompt: "how do I hide .env" },
+          { label: "Check repo tab →", action: () => activateTab("github", { updateHash: true, focusTab: false }) }
+        ]
+      };
+    }
+
+    // 8. Hardcoded password / DB URL / hashing
+    if (/\b(?:password|passwd|pwd|passcode|hardcoded|hash|bcrypt|argon2|postgres|mysql|mongodb|redis|connection\s+string|database\s+url|db_password)\b/i.test(msg)) {
+      activeFixBotCategory = "passwords";
+      renderFixBotChips();
+      return {
+        heading: "Why never to commit or paste hardcoded passwords",
+        body: "Plain-text passwords in source code, database URLs, or AI prompts stay logged permanently in git history and chat transcripts. Load credentials from environment variables, and always hash user passwords with a slow adaptive algorithm (never plain text or MD5).",
+        codeTitle: "Safe env variable + password hashing:",
+        code: "// 1. Database URL via environment variable (not hardcoded)\nconst dbUrl = process.env.DATABASE_URL;\n\n// 2. Store user passwords as salted hashes (bcrypt / argon2)\n// const hash = await bcrypt.hash(plainPassword, 12);\n\n// 3. Before pasting into AI, mask values:\n// postgres://demoUser:[PASSWORD_BLOCKED]@db.example.edu:5432/app",
+        videoCatKey: "passwords",
+        suggestions: [
+          { label: "Hide .env / .gitignore", prompt: "how do I hide .env" },
+          { label: "Hide details tab →", action: () => activateTab("sandbox", { updateHash: true, focusTab: false }) }
+        ]
+      };
+    }
+
+    // 9. Phone numbers / SMS OTP / SIM swap
+    if (/\b(?:phone|mobile|number|sms|otp|2fa|sim\s*swap|call|whatsapp|\+91|0987)\b/i.test(msg)) {
+      activeFixBotCategory = "phones";
+      renderFixBotChips();
+      return {
+        heading: "Protecting phone numbers, OTPs & 2FA",
+        body: "Your mobile number ties directly to UPI, Aadhaar OTPs, and bank alerts. Mask phone numbers (+91, spaced, hyphenated, and leading-0 formats) before pasting into AI tools, and prefer authenticator apps over SMS OTP to guard against SIM-swap attacks.",
+        codeTitle: "Masking example:",
+        code: "Before: Call me on +91 98765 43210 (alt: 09876543210)\nAfter:  Call me on [PHONE_HIDDEN] (alt: [PHONE_HIDDEN])\n\nTip (India): Report financial cyber fraud immediately at 1930.",
+        videoCatKey: "phones",
+        suggestions: [
+          { label: "Protect Aadhaar / IDs", prompt: "how do I protect Aadhaar and PAN" },
+          { label: "Hide details tab →", action: () => activateTab("sandbox", { updateHash: true, focusTab: false }) }
+        ]
+      };
+    }
+
+    // 10. Indian IDs / PII / ID photo blur
+    if (/\b(?:aadhaar|aadhar|uidai|pan|upi|voter|epic|passport|ifsc|bank|card|luhn|verhoeff|dob|roll\s*no|pii|dpdp|id\s*card|blur|photo)\b/i.test(msg)) {
+      activeFixBotCategory = "ids";
+      renderFixBotChips();
+      return {
+        heading: "Protecting Indian IDs & personal data (PII)",
+        body: "Aadhaar, PAN, UPI handles, Voter IDs, Passports, Bank Accounts, Cards, DOBs, and college Roll Numbers can be combined for identity theft or phishing. Mask text before pasting into AI tools, blur ID photos locally in the Blur ID tab, and use UIDAI Masked Aadhaar where full digits aren't required.",
+        codeTitle: "Safe masking example:",
+        code: "Before: Aadhaar 2341 2341 2346 | PAN ABCDE1234F | UPI rahul@okaxis\nAfter:  Aadhaar [ID_HIDDEN] | PAN [PAN_HIDDEN] | UPI [UPI_HIDDEN]",
+        videoCatKey: "ids",
+        suggestions: [
+          { label: "Open Blur ID tab →", action: () => activateTab("blur", { updateHash: true, focusTab: false }) },
+          { label: "Hide my email", prompt: "how do I hide email" }
+        ]
+      };
+    }
+
+    // 11. URL tracking tags (utm_*, fbclid, gclid)
+    if (/(?:\b(?:utm|tracker|trackers|tracking|fbclid|gclid|msclkid|igshid|mc_eid|_ga|clean\s+link|strip|url|link)\b|\bref=)/i.test(msg)) {
+      activeFixBotCategory = "trackers";
+      renderFixBotChips();
+      return {
+        heading: "What tracking links store & how EduShield strips them",
+        body: "Tags like utm_source, utm_medium, fbclid, gclid, msclkid, igshid, and _ga record where your click came from across WhatsApp, Instagram, email, and ads. EduShield parses links purely locally with the browser URL API—dropping tracking tags while keeping functional parameters like topic= intact.",
+        codeTitle: "Before & after stripping locally:",
+        code: "Before: https://example.edu/notes?topic=dpdp&utm_source=whatsapp&fbclid=IwAR123\nAfter:  https://example.edu/notes?topic=dpdp",
+        videoCatKey: "trackers",
+        suggestions: [
+          { label: "Open Clean link tab →", action: () => activateTab("links", { updateHash: true, focusTab: false }) },
+          { label: "Watch privacy explainers", prompt: "show me a video about utm trackers" }
+        ]
+      };
+    }
+
+    // 12. Friendly fallback with 3 clickable chips
+    return {
+      heading: "I didn't catch that one — here's what I specialize in",
+      body: "I'm focused on student privacy, leaked secrets, and safe coding (all 100% locally in your browser). Try one of these quick questions:",
+      suggestions: [
+        { label: "Hide .env / .gitignore", prompt: "how do I hide .env with .gitignore" },
+        { label: "Leaked API key", prompt: "I leaked my API key" },
+        { label: "What am I doing wrong?", prompt: "what am I doing wrong?" }
+      ]
+    };
+  }
+
+  function sendFixBotUserMessage(rawText) {
+    const text = String(rawText || "").trim();
+    const fb = document.getElementById("fixbotFeedback");
+    if (!text) {
+      if (fb) fb.textContent = "Say hi or type a privacy question first!";
+      return;
+    }
+    if (fb) fb.textContent = "";
+    if (fixBotThinkTimer) {
+      window.clearTimeout(fixBotThinkTimer);
+      fixBotThinkTimer = null;
+    }
+    const existingThinking = document.querySelector("#fixbotThread .chat-msg-thinking");
+    if (existingThinking && existingThinking.parentNode) {
+      existingThinking.parentNode.removeChild(existingThinking);
+    }
+
+    appendUserBubble(text);
+    const thinkingNode = showThinkingBubble();
+    const delayMs = 380;
+    fixBotThinkTimer = window.setTimeout(() => {
+      fixBotThinkTimer = null;
+      if (thinkingNode && thinkingNode.parentNode) {
+        thinkingNode.parentNode.removeChild(thinkingNode);
+      }
+      const reply = resolveFixBotReply(text);
+      appendBotBubble(reply);
+    }, delayMs);
+  }
+
+  function appendFixBotExchange(catKey, userMessage) {
+    const cat = LEARNING_MAP[catKey];
+    if (!cat) return;
+    appendUserBubble(userMessage || cat.userAsk);
+    appendBotBubble({
+      heading: cat.label + " — What went wrong & why it's risky",
+      body: cat.riskText,
+      codeTitle: cat.fixTitle,
+      code: cat.fixCode,
+      videoCatKey: cat.key
+    });
+  }
+
+  function showFixBotCategory(catKey, customPrompt) {
+    const key = LEARNING_MAP[catKey] ? catKey : "passwords";
+    activeFixBotCategory = key;
+    fixBotInitialized = true;
+    renderFixBotChips();
+    if (fixBotThinkTimer) {
+      window.clearTimeout(fixBotThinkTimer);
+      fixBotThinkTimer = null;
+    }
+    const thread = document.getElementById("fixbotThread");
+    if (thread) thread.textContent = "";
+    appendFixBotExchange(key, customPrompt || LEARNING_MAP[key].userAsk);
+  }
+
+  function showFixBotGreeting() {
+    if (fixBotThinkTimer) {
+      window.clearTimeout(fixBotThinkTimer);
+      fixBotThinkTimer = null;
+    }
+    const thread = document.getElementById("fixbotThread");
+    if (thread) thread.textContent = "";
+    appendBotBubble({
+      heading: "Hi! I'm Fix-Bot 👋",
+      body: "Hi! I'm Fix-Bot, your local EduShield assistant. Tell me what error or privacy problem you're facing, or pick a quick topic below.",
+      suggestions: [
+        { label: "Hide my email", prompt: "how do I hide an email address" },
+        { label: "Hide .env / .gitignore", prompt: "how do I hide .env with .gitignore" },
+        { label: "Leaked API key", prompt: "I leaked my API key" },
+        { label: "What am I doing wrong?", prompt: "what am I doing wrong?" }
+      ]
+    });
+  }
+
+  function openFixBotFor(catKey) {
+    showFixBotCategory(catKey);
+    activateTab("fixbot", { updateHash: true, focusTab: false });
+  }
+
+  function initFixBot() {
+    const form = document.getElementById("fixbotForm");
+    const input = document.getElementById("fixbotInput");
+    const clearBtn = document.getElementById("fixbotClearBtn");
+    const fb = document.getElementById("fixbotFeedback");
+    const weakest = getWeakestCategory(loadCounts());
+    activeFixBotCategory = weakest ? weakest.key : "passwords";
+    renderFixBotChips();
+    if (!fixBotInitialized) {
+      fixBotInitialized = true;
+      showFixBotGreeting();
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        if (fb) fb.textContent = "Chat cleared.";
+        window.setTimeout(() => {
+          if (fb && fb.textContent === "Chat cleared.") fb.textContent = "";
+        }, 1800);
+        showFixBotGreeting();
+        if (input) {
+          input.value = "";
+          input.focus();
+        }
+      });
+    }
+
+    if (form && input) {
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const text = input.value.trim();
+        if (!text) {
+          if (fb) fb.textContent = "Say hi or type a privacy question first!";
+          return;
+        }
+        input.value = "";
+        sendFixBotUserMessage(text);
+      });
+    }
+  }
+
+  function updateQuizVerifiedBadge() {
+    const badge = document.getElementById("quizVerifiedBadge");
+    if (!badge) return;
+    const verified = loadVerifiedMap();
+    if (activeQuizCategory) {
+      badge.hidden = !verified[activeQuizCategory];
+      badge.textContent = verified[activeQuizCategory] ? "Concept Verified" : "";
+    } else {
+      const count = LEARNING_CATEGORIES.filter((c) => verified[c.key]).length;
+      badge.hidden = count === 0;
+      badge.textContent = count > 0 ? count + " / 5 Concepts Verified" : "";
+    }
+  }
+
+  function openQuizFor(catKey, youtubeUrl) {
+    const ytInput = document.getElementById("quizYoutubeInput");
+    const topicInput = document.getElementById("quizTopicInput");
+    const cat = LEARNING_MAP[catKey];
+    if (cat) {
+      if (topicInput) topicInput.value = cat.topicInput;
+      if (ytInput) ytInput.value = youtubeUrl || cat.video.url;
+    }
+    activateTab("quiz", { updateHash: true, focusTab: false });
+    if (quizController && typeof quizController.loadCategory === "function") {
+      quizController.loadCategory(catKey, true);
+    }
+  }
+
+  function shuffleArray(list) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
   function initQuiz() {
     const startBtn = document.getElementById("quizStartBtn");
     const nextBtn = document.getElementById("quizNextBtn");
+    const reviewBtn = document.getElementById("quizAskFixbotBtn");
     const timerEl = document.getElementById("quizTimer");
     const scoreEl = document.getElementById("quizScore");
     const promptEl = document.getElementById("quizPromptText");
     const optsEl = document.getElementById("quizOptions");
     const expEl = document.getElementById("quizExplanation");
+    const modeStatusEl = document.getElementById("quizModeStatus");
+    const filterForm = document.getElementById("quizFilterForm");
+    const ytInput = document.getElementById("quizYoutubeInput");
+    const topicInput = document.getElementById("quizTopicInput");
+    const allBtn = document.getElementById("quizAllBtn");
+    const filterFb = document.getElementById("quizFilterFeedback");
     if (!startBtn || !promptEl || !optsEl) return;
 
-    const QUESTIONS = [
-      {
-        prompt: "const db = 'postgres" + "://user:" + "Campus99" + "@db.edu/app';\nconst port = 5432;",
-        options: ["Port number 5432", "Embedded password inside the database URL", "Nothing is sensitive"],
-        answer: 1,
-        why: "Connection URLs often embed real passwords between ':' and '@'. EduShield masks only the password segment."
-      },
-      {
-        prompt: "My order number is 100020003000.\nMy Aadhaar is 2341 2341 2346.",
-        options: ["Only the order number", "Both numbers are identical risk", "Only 2341 2341 2346 (passes Verhoeff checksum)"],
-        answer: 2,
-        why: "Verhoeff checksum validation catches real Aadhaar patterns while ignoring random 12-digit order numbers."
-      },
-      {
-        prompt: "Debug this JS error:\nconst config = { api_secret: 'x9K2mP7qR4tV8wZ1nB5c' };",
-        options: ["High-entropy custom secret value", "The variable name 'config'", "No leak because it doesn't start with sk-"],
-        answer: 0,
-        why: "Known prefixes aren't enough — Shannon entropy flags random-looking custom secrets inside secret-like assignments."
-      },
-      {
-        prompt: "Send my refund to student.demo@okaxis\nUse CSS @media (max-width: 768px)",
-        options: ["Only @media", "Only student.demo@okaxis (UPI handle)", "Both are emails"],
-        answer: 1,
-        why: "Indian UPI handles like @okaxis expose payment identifiers, while CSS @media rules are harmless code."
-      },
-      {
-        prompt: "I deleted my leaked GitHub token from main.js and pushed again.\nAm I safe now?",
-        options: ["Yes, it's gone from GitHub", "No — revoke/rotate the token because it's still in git history", "Only if I rename the file"],
-        answer: 1,
-        why: "Always revoke and rotate leaked keys first. Old commits keep the secret until git history is rewritten."
-      }
-    ];
-
+    let activeQuestions = shuffleArray(QUESTION_BANK).slice(0, 5);
     let idx = 0;
     let score = 0;
     let secs = 60;
@@ -3204,24 +4331,74 @@
 
     function updateHud() {
       if (timerEl) timerEl.textContent = secs + "s";
-      if (scoreEl) scoreEl.textContent = "Score: " + score + " / " + QUESTIONS.length;
+      if (scoreEl) scoreEl.textContent = "Score: " + score + " / " + activeQuestions.length;
+    }
+
+    function updateModeLine() {
+      if (!modeStatusEl) return;
+      if (activeQuizCategory && LEARNING_MAP[activeQuizCategory]) {
+        modeStatusEl.textContent =
+          "Mode: " + LEARNING_MAP[activeQuizCategory].label + " (5 questions) — score " + QUIZ_PASS_SCORE + "/5+ to earn Concept Verified.";
+      } else {
+        modeStatusEl.textContent =
+          "Mode: All Questions (Random) — pick a topic or paste a Fix-Bot link to earn Concept Verified.";
+      }
+      updateQuizVerifiedBadge();
+    }
+
+    function buildQuestionSet(catKey) {
+      if (catKey && LEARNING_MAP[catKey]) {
+        return shuffleArray(QUESTION_BANK.filter((q) => q.cat === catKey)).slice(0, 5);
+      }
+      return shuffleArray(QUESTION_BANK).slice(0, 5);
     }
 
     function renderQuestion() {
-      if (idx >= QUESTIONS.length || secs <= 0) {
+      if (idx >= activeQuestions.length || secs <= 0) {
         stopTimer();
-        promptEl.textContent = "Challenge finished! You scored " + score + " out of " + QUESTIONS.length + ".";
+        const totalQ = activeQuestions.length;
+        const passed = score >= QUIZ_PASS_SCORE;
+        if (activeQuizCategory && LEARNING_MAP[activeQuizCategory]) {
+          const catLabel = LEARNING_MAP[activeQuizCategory].label;
+          if (passed) {
+            saveVerifiedCategory(activeQuizCategory);
+            promptEl.textContent =
+              "Challenge finished! You scored " + score + " / " + totalQ + " — Concept Verified for " + catLabel + "!";
+            if (expEl) {
+              expEl.textContent = "Emerald Concept Verified badge is now unlocked in Spot the leak and My stats.";
+              expEl.hidden = false;
+            }
+            if (reviewBtn) reviewBtn.hidden = true;
+            announce("Concept Verified unlocked for " + catLabel);
+          } else {
+            promptEl.textContent =
+              "Challenge finished! You scored " + score + " / " + totalQ + ". Score " + QUIZ_PASS_SCORE + "/5 or higher to verify " + catLabel + ".";
+            if (expEl) {
+              expEl.textContent = "Quick refresher recommended — review " + catLabel + " in Fix-Bot and try again!";
+              expEl.hidden = false;
+            }
+            if (reviewBtn) {
+              reviewBtn.hidden = false;
+              reviewBtn.onclick = () => openFixBotFor(activeQuizCategory);
+            }
+          }
+        } else {
+          promptEl.textContent = "Challenge finished! You scored " + score + " out of " + totalQ + ".";
+          if (expEl) expEl.hidden = true;
+          if (reviewBtn) reviewBtn.hidden = true;
+        }
         optsEl.textContent = "";
-        if (expEl) { expEl.hidden = true; }
         if (nextBtn) nextBtn.hidden = true;
         startBtn.textContent = "Play again";
         return;
       }
-      const q = QUESTIONS[idx];
-      promptEl.textContent = "Q" + (idx + 1) + "/" + QUESTIONS.length + ":\n" + q.prompt;
+
+      const q = activeQuestions[idx];
+      promptEl.textContent = "Q" + (idx + 1) + "/" + activeQuestions.length + ":\n" + q.prompt;
       optsEl.textContent = "";
       if (expEl) { expEl.textContent = ""; expEl.hidden = true; }
       if (nextBtn) nextBtn.hidden = true;
+      if (reviewBtn) reviewBtn.hidden = true;
 
       q.options.forEach((label, i) => {
         const b = document.createElement("button");
@@ -3249,11 +4426,14 @@
       });
     }
 
-    startBtn.addEventListener("click", () => {
+    function startChallenge(catKey) {
       stopTimer();
+      activeQuizCategory = catKey && LEARNING_MAP[catKey] ? catKey : null;
+      activeQuestions = buildQuestionSet(activeQuizCategory);
       idx = 0;
       score = 0;
       secs = 60;
+      updateModeLine();
       updateHud();
       renderQuestion();
       startBtn.textContent = "Restart";
@@ -3262,7 +4442,33 @@
         updateHud();
         if (secs <= 0) renderQuestion();
       }, 1000);
-    });
+    }
+
+    quizController = {
+      loadCategory(catKey, autoStart) {
+        if (filterFb) filterFb.textContent = "";
+        if (autoStart) {
+          startChallenge(catKey);
+        } else {
+          stopTimer();
+          activeQuizCategory = catKey && LEARNING_MAP[catKey] ? catKey : null;
+          activeQuestions = buildQuestionSet(activeQuizCategory);
+          idx = 0;
+          score = 0;
+          secs = 60;
+          updateModeLine();
+          updateHud();
+          optsEl.textContent = "";
+          if (expEl) expEl.hidden = true;
+          if (nextBtn) nextBtn.hidden = true;
+          if (reviewBtn) reviewBtn.hidden = true;
+          promptEl.textContent = "Press Start quiz to begin your 5-question challenge.";
+          startBtn.textContent = "Start quiz";
+        }
+      }
+    };
+
+    startBtn.addEventListener("click", () => startChallenge(activeQuizCategory));
 
     if (nextBtn) {
       nextBtn.addEventListener("click", () => {
@@ -3270,6 +4476,37 @@
         renderQuestion();
       });
     }
+
+    if (filterForm) {
+      filterForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const urlVal = ytInput ? ytInput.value.trim() : "";
+        const topicVal = topicInput ? topicInput.value.trim() : "";
+        if (!urlVal && !topicVal) {
+          if (filterFb) filterFb.textContent = "Enter a topic name (e.g., passwords, .env, Aadhaar, phones, UTM) or paste a Fix-Bot YouTube link.";
+          return;
+        }
+        const matched = matchLearningTopic(topicVal, urlVal);
+        if (!matched) {
+          if (filterFb) filterFb.textContent = "Topic not matched. Try: passwords, .env, API keys, Aadhaar / IDs, phone numbers, or UTM trackers.";
+          return;
+        }
+        if (filterFb) filterFb.textContent = "Loaded 5-question quiz for " + LEARNING_MAP[matched].label + ".";
+        startChallenge(matched);
+      });
+    }
+
+    if (allBtn) {
+      allBtn.addEventListener("click", () => {
+        if (ytInput) ytInput.value = "";
+        if (topicInput) topicInput.value = "";
+        if (filterFb) filterFb.textContent = "Switched back to All Questions (Random).";
+        startChallenge(null);
+      });
+    }
+
+    updateModeLine();
+    updateHud();
   }
 
   /* --------------------------------------------------------------------------
@@ -3285,6 +4522,7 @@
     ghBindEvents();
     runScanNow();
     renderAnalytics();
+    initFixBot();
     initTabs();
     initEncryptedShare();
     initQuiz();
