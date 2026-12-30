@@ -47,78 +47,6 @@
   const SAMPLE_URL =
     "https://example.edu/ai-notes?topic=dpdp-act&utm_source=whatsapp&utm_medium=social&fbclid=IwAR123abc&gclid=Cj0KCQ&_ga=2.12345&ref=classgroup";
 
-  // Helper to build regex safely (supports lookbehind when available)
-  function createRegex(source, flags) {
-    try {
-      return new RegExp(source, flags);
-    } catch (_err) {
-      return null;
-    }
-  }
-
-  // Ordered detection rules: Password -> Email -> ID -> Phone -> Roll Number
-  // Running in this exact order prevents overlapping matches.
-  const DETECTION_RULES = [
-    {
-      key: "secrets",
-      label: "API Key",
-      token: "[API_KEY_HIDDEN]",
-      chipClass: "token-password",
-      regex: createRegex("\\b(?:sk-[A-Za-z0-9_-]{20,}|gh[posu]_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16})\\b", "g")
-    },
-    {
-      key: "password",
-      label: "Password",
-      token: "[PASSWORD_BLOCKED]",
-      chipClass: "token-password",
-      regex: createRegex("\\b(?:password|passwd|pwd)\\s*(?:is|:|=)\\s*\\S+", "gi")
-    },
-    {
-      key: "email",
-      label: "Email",
-      token: "[EMAIL_HIDDEN]",
-      chipClass: "token-email",
-      regex: createRegex("\\b[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}\\b", "gi")
-    },
-    {
-      key: "id",
-      label: "UPI ID",
-      token: "[UPI_HIDDEN]",
-      chipClass: "token-id",
-      regex: createRegex("\\b[a-zA-Z0-9._-]{2,}@(?:ybl|okaxis|okhdfcbank|okicici|oksbi|paytm|upi|ibl|axl|icici|apl|fbl)\\b", "gi")
-    },
-    {
-      key: "id",
-      label: "PAN",
-      token: "[PAN_HIDDEN]",
-      chipClass: "token-id",
-      regex: createRegex("\\b[A-Z]{5}\\d{4}[A-Z]\\b", "g")
-    },
-    {
-      key: "id",
-      label: "ID",
-      token: "[ID_HIDDEN]",
-      chipClass: "token-id",
-      regex: createRegex("(?<!\\d)\\d{4}\\s?\\d{4}\\s?\\d{4}(?!\\d)", "gi"),
-      fallbackRegex: /(^|\D)(\d{4}\s?\d{4}\s?\d{4})(?!\d)/gi
-    },
-    {
-      key: "phone",
-      label: "Phone",
-      token: "[PHONE_HIDDEN]",
-      chipClass: "token-phone",
-      regex: createRegex("(?<!\\d)(?:\\+91[\\s-]?)?[6-9]\\d{9}(?!\\d)", "gi"),
-      fallbackRegex: /(^|\D)((?:\+91[\s-]?)?[6-9]\d{9})(?!\d)/gi
-    },
-    {
-      key: "rollNo",
-      label: "Roll No",
-      token: "[ROLL_NO_HIDDEN]",
-      chipClass: "token-roll",
-      regex: createRegex("\\b\\d{2}[A-Z]\\d{2}[A-Z]\\d{4}\\b", "gi")
-    }
-  ];
-
   // Use shared EduShieldEngine.TOKEN_META when loaded
   const ENGINE = window.EduShieldEngine;
   const TOKEN_MAP = (ENGINE && ENGINE.TOKEN_META) || Object.create(null);
@@ -376,22 +304,6 @@
   /* --------------------------------------------------------------------------
    * SECTION 4: PII DETECTION ENGINE & RISK SCORING
    * -------------------------------------------------------------------------- */
-  // Shared helper so both the Live Sandbox and GitHub Scanner reuse the exact
-  // same detection rules (with lookbehind fallback) without duplicating logic.
-  function applyRuleMatches(rule, text, onMatch) {
-    if (rule.regex) {
-      rule.regex.lastIndex = 0;
-      return text.replace(rule.regex, (match) => onMatch(match));
-    }
-    if (rule.fallbackRegex) {
-      rule.fallbackRegex.lastIndex = 0;
-      return text.replace(rule.fallbackRegex, (_full, prefix, matchedValue) => {
-        return prefix + onMatch(matchedValue);
-      });
-    }
-    return text;
-  }
-
   function scanAndMask(inputText) {
     if (ENGINE && typeof ENGINE.scanAndMask === "function") {
       const res = ENGINE.scanAndMask(inputText, ignoredValues);
@@ -1929,38 +1841,6 @@
   const GH_LOW_PII_EXTENSIONS = new Set([".md", ".txt", ".json", ".env"]);
   const GH_LOW_PII_FILENAMES = new Set([".env", ".env.local"]);
 
-  const GH_PLACEHOLDER_PATTERNS = [
-    /your[_-]?key[_-]?here/i,
-    /your[_-]?(?:api[_-]?key|secret|token|password|passwd)/i,
-    /placeholder/i,
-    /x{4,}/i,
-    /^\*{4,}$/,
-    /^<.*>$/,
-    /^\$\{.*\}$/,
-    /process\.env\./i,
-    /import\.meta\.env\./i,
-    /os\.environ/i,
-    /os\.getenv/i,
-    /^changeme$/i,
-    /^change_me$/i,
-    /example/i
-  ];
-
-  const GH_KNOWN_TOKENS = new Set([
-    "[API_KEY_HIDDEN]",
-    "[PRIVATE_KEY_HIDDEN]",
-    "[PASSWORD_BLOCKED]",
-    "[EMAIL_HIDDEN]",
-    "[PHONE_HIDDEN]",
-    "[ID_HIDDEN]",
-    "[ROLL_NO_HIDDEN]"
-  ]);
-
-  const GH_RULE_MAP = Object.create(null);
-  DETECTION_RULES.forEach((rule) => {
-    GH_RULE_MAP[rule.key] = rule;
-  });
-
   const ghEl = {
     form: document.getElementById("ghScanForm"),
     input: document.getElementById("ghRepoInput"),
@@ -2142,7 +2022,7 @@
       (response ? response.status : "403") +
       ")." +
       resetNote +
-      " Try again later or click \"Load Demo Sample\" to test offline."
+      " Try again later or click \"Try demo\" to test offline."
     );
   }
 
@@ -2154,16 +2034,6 @@
     return visible + "*".repeat(starCount);
   }
 
-  function ghIsPlaceholderValue(rawVal) {
-    const cleaned = String(rawVal || "").trim().replace(/^['"]|['"]$/g, "");
-    if (!cleaned) return true;
-    if (GH_KNOWN_TOKENS.has(cleaned)) return true;
-    for (let i = 0; i < GH_PLACEHOLDER_PATTERNS.length; i += 1) {
-      if (GH_PLACEHOLDER_PATTERNS[i].test(cleaned)) return true;
-    }
-    return false;
-  }
-
   function ghScanLine(lineText, allowLowPii, inPrivateKeyBlock) {
     const line = String(lineText || "");
     const findings = [];
@@ -2172,8 +2042,8 @@
     let nextInPemBlock = inPrivateKeyBlock;
 
     // 1. Multi-line Private Key block handling
-    const pemBeginRe = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g;
-    const pemEndRe = /-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g;
+    const pemBeginRe = /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/g;
+    const pemEndRe = /-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/g;
 
     if (pemBeginRe.test(line)) {
       findings.push({
@@ -2183,11 +2053,11 @@
         token: "[PRIVATE_KEY_HIDDEN]"
       });
       maskedBefore = line.replace(
-        /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
+        /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/g,
         "---******************-----"
       );
       sanitizedAfter = line.replace(
-        /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
+        /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/g,
         "[PRIVATE_KEY_HIDDEN]"
       );
       nextInPemBlock = !pemEndRe.test(line);
@@ -2206,114 +2076,64 @@
       };
     }
 
-    // 2. Direct token patterns (GitHub, AWS Access Key, OpenAI-style)
-    const directSecretRules = [
-      { label: "API Key / Token", regex: /\bgh[posu]_[A-Za-z0-9]{36}\b/g, token: "[API_KEY_HIDDEN]" },
-      { label: "API Key / Token", regex: /\bAKIA[0-9A-Z]{16}\b/g, token: "[API_KEY_HIDDEN]" },
-      { label: "API Key / Token", regex: /\bsk-[A-Za-z0-9_-]{20,}\b/g, token: "[API_KEY_HIDDEN]" }
-    ];
-
-    directSecretRules.forEach((rule) => {
-      rule.regex.lastIndex = 0;
-      if (rule.regex.test(sanitizedAfter)) {
-        rule.regex.lastIndex = 0;
-        maskedBefore = maskedBefore.replace(rule.regex, (m) => ghMaskSecretForDisplay(m));
-        rule.regex.lastIndex = 0;
-        sanitizedAfter = sanitizedAfter.replace(rule.regex, (m) => {
-          findings.push({
-            label: rule.label,
-            category: "secrets",
-            severity: "HIGH",
-            token: rule.token
-          });
-          void m;
-          return rule.token;
-        });
-      }
-    });
-
-    // 3. Key-value secret & password patterns (preserve key name, replace value only)
-    function applyKvRule(regex, label, category, token) {
-      const matchedRaw = [];
-      regex.lastIndex = 0;
-      sanitizedAfter = sanitizedAfter.replace(regex, (full, keyName, sep, val) => {
-        if (ghIsPlaceholderValue(val)) return full;
-        findings.push({
-          label,
-          category,
-          severity: "HIGH",
-          token
-        });
-        matchedRaw.push({ full, masked: keyName + sep + ghMaskSecretForDisplay(val) });
-        return keyName + sep + token;
-      });
-      matchedRaw.forEach((item) => {
-        if (typeof maskedBefore.replaceAll === "function") {
-          maskedBefore = maskedBefore.replaceAll(item.full, item.masked);
-        } else {
-          maskedBefore = maskedBefore.split(item.full).join(item.masked);
+    // 2. Reuse the canonical EduShieldEngine in a single pass
+    if (ENGINE && typeof ENGINE.scanAndMask === "function") {
+      const res = ENGINE.scanAndMask(line);
+      const selected = res.matches.filter((m) => {
+        if (m.key === "secrets" || m.key === "password" || m.key === "email" || m.isHighRisk) {
+          return true;
         }
+        return allowLowPii;
       });
-    }
 
-    // AWS Secret Access Key
-    applyKvRule(
-      /\b(aws_secret_access_key|AWS_SECRET\w*)(\s*[:=](?!=)\s*['"]?)([A-Za-z0-9/+=]{30,})/gi,
-      "API Key / Token",
-      "secrets",
-      "[API_KEY_HIDDEN]"
-    );
+      if (selected.length > 0) {
+        const beforeParts = [];
+        const afterParts = [];
+        let cursor = 0;
 
-    // Generic API key / secret / token / access key
-    applyKvRule(
-      /\b([A-Za-z0-9_]*(?:api[_-]?key|secret|token|access[_-]?key))(\s*[:=](?!=)\s*['"]?)([^\s'",;]{8,})/gi,
-      "API Key / Token",
-      "secrets",
-      "[API_KEY_HIDDEN]"
-    );
+        selected.forEach((m) => {
+          const rawMatch = line.slice(m.start, m.end);
+          beforeParts.push(line.slice(cursor, m.start));
+          beforeParts.push(ghMaskSecretForDisplay(rawMatch));
+          afterParts.push(line.slice(cursor, m.start));
+          afterParts.push(m.token);
+          cursor = m.end;
 
-    // Passwords
-    applyKvRule(
-      /\b([A-Za-z0-9_]*(?:password|passwd|pwd|db_password))(\s*[:=](?!=)\s*['"]?)([^\s'",;]{3,})/gi,
-      "Hardcoded Password",
-      "password",
-      "[PASSWORD_BLOCKED]"
-    );
+          const severity =
+            m.key === "secrets" || m.key === "password" || m.isHighRisk
+              ? "HIGH"
+              : m.key === "email"
+                ? "MEDIUM"
+                : "LOW";
 
-    // 4. Reuse existing EduShield personal data rules
-    const emailRule = GH_RULE_MAP.email;
-    if (emailRule) {
-      maskedBefore = applyRuleMatches(emailRule, maskedBefore, (m) => ghMaskSecretForDisplay(m));
-      sanitizedAfter = applyRuleMatches(emailRule, sanitizedAfter, () => {
-        findings.push({
-          label: "Email Address",
-          category: "email",
-          severity: "MEDIUM",
-          token: emailRule.token
-        });
-        return emailRule.token;
-      });
-    }
+          const label =
+            m.token === "[API_KEY_HIDDEN]"
+              ? "API Key / Token"
+              : m.token === "[PASSWORD_BLOCKED]"
+                ? "Hardcoded Password"
+                : m.token === "[EMAIL_HIDDEN]"
+                  ? "Email Address"
+                  : m.token === "[ID_HIDDEN]"
+                    ? "Aadhaar-style ID"
+                    : m.token === "[PHONE_HIDDEN]"
+                      ? "Phone Number"
+                      : m.token === "[ROLL_NO_HIDDEN]"
+                        ? "Roll Number"
+                        : m.label;
 
-    if (allowLowPii) {
-      const lowRules = [
-        { rule: GH_RULE_MAP.id, label: "Aadhaar-style ID" },
-        { rule: GH_RULE_MAP.phone, label: "Phone Number" },
-        { rule: GH_RULE_MAP.rollNo, label: "Roll Number" }
-      ];
-      lowRules.forEach(({ rule, label }) => {
-        if (!rule) return;
-        maskedBefore = applyRuleMatches(rule, maskedBefore, (m) => ghMaskSecretForDisplay(m));
-        sanitizedAfter = applyRuleMatches(rule, sanitizedAfter, () => {
           findings.push({
             label,
-            category: rule.key,
-            severity: "LOW",
-            token: rule.token
+            category: m.key,
+            severity,
+            token: m.token
           });
-          return rule.token;
         });
-      });
+
+        beforeParts.push(line.slice(cursor));
+        afterParts.push(line.slice(cursor));
+        maskedBefore = beforeParts.join("");
+        sanitizedAfter = afterParts.join("");
+      }
     }
 
     return { findings, maskedBefore, sanitizedAfter, inPrivateKeyBlock: nextInPemBlock };
@@ -2740,7 +2560,7 @@
       if (treeResponse.status === 404) {
         ghShowMessage(
           ghEl.error,
-          "Repository not found or it is private (GitHub returns 404 for private repos). Check the URL or try \"Load Demo Sample\"."
+          "Repository not found or it is private (GitHub returns 404 for private repos). Check the URL or try \"Try demo\"."
         );
         return;
       }
@@ -2758,7 +2578,7 @@
       if (!treeResponse.ok) {
         ghShowMessage(
           ghEl.error,
-          "GitHub API returned an unexpected status (HTTP " + treeResponse.status + "). Please try again or use \"Load Demo Sample\"."
+          "GitHub API returned an unexpected status (HTTP " + treeResponse.status + "). Please try again or use \"Try demo\"."
         );
         return;
       }
@@ -2850,7 +2670,7 @@
       if (fetchedFiles.length === 0) {
         ghShowMessage(
           ghEl.error,
-          "Could not fetch file contents due to network or timeout issues. Try again or click \"Load Demo Sample\"."
+          "Could not fetch file contents due to network or timeout issues. Try again or click \"Try demo\"."
         );
         return;
       }
@@ -2876,12 +2696,12 @@
       if (err && err.name === "AbortError") {
         ghShowMessage(
           ghEl.error,
-          "Request timed out after 10 seconds. Check your connection or click \"Load Demo Sample\"."
+          "Request timed out after 10 seconds. Check your connection or click \"Try demo\"."
         );
       } else {
         ghShowMessage(
           ghEl.error,
-          "Network error while contacting GitHub. Check your internet connection or click \"Load Demo Sample\"."
+          "Network error while contacting GitHub. Check your internet connection or click \"Try demo\"."
         );
       }
     } finally {
