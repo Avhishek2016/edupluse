@@ -4541,6 +4541,74 @@
   /* --------------------------------------------------------------------------
    * SECTION 12: INITIALIZATION
    * -------------------------------------------------------------------------- */
+  function initWelcomeScreen() {
+    const overlay = document.getElementById("welcomeOverlay");
+    const enterBtn = document.getElementById("welcomeEnterBtn");
+    const tryBtn = document.getElementById("welcomeTryBtn");
+    const brandLink = document.querySelector(".brand");
+    const featBtns = Array.from(document.querySelectorAll(".welcome-feat"));
+    if (!overlay) return;
+
+    // Skip landing page only when opening an encrypted #safe= share link directly
+    const hasShareLink = (window.location.hash || "").startsWith("#safe=");
+    if (hasShareLink) {
+      overlay.hidden = true;
+      return;
+    }
+
+    function openLanding() {
+      overlay.hidden = false;
+      overlay.classList.remove("is-leaving");
+    }
+
+    function dismissWelcome(opts) {
+      const o = opts || {};
+      overlay.classList.add("is-leaving");
+      window.setTimeout(() => {
+        overlay.hidden = true;
+        moveTabSlider(document.getElementById("tab-" + activeTabKey));
+      }, 480);
+      if (o.targetTab) {
+        activateTab(o.targetTab, { updateHash: true, focusTab: false });
+      }
+      if (o.loadExample && el.rawInput) {
+        activateTab("sandbox", { updateHash: true, focusTab: false });
+        el.rawInput.value = SAMPLE_PROMPT;
+        lastSavedPrompt = null;
+        runScanNow();
+      }
+    }
+
+    if (enterBtn) {
+      enterBtn.addEventListener("click", () => dismissWelcome({}));
+    }
+    if (tryBtn) {
+      tryBtn.addEventListener("click", () => dismissWelcome({ loadExample: true }));
+    }
+    featBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.getAttribute("data-go-tab") || "sandbox";
+        dismissWelcome({ targetTab: target });
+      });
+    });
+    if (brandLink) {
+      brandLink.addEventListener("click", (evt) => {
+        evt.preventDefault();
+        openLanding();
+      });
+    }
+  }
+
+  function initServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    if (window.location.protocol !== "https:" && window.location.protocol !== "http:") return;
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {
+        // Offline cache is optional; ignore registration failures
+      });
+    });
+  }
+
   function init() {
     initTheme();
     initWifiGuard();
@@ -4555,6 +4623,8 @@
     initTabs();
     initEncryptedShare();
     initQuiz();
+    initWelcomeScreen();
+    initServiceWorker();
   }
 
   if (document.readyState === "loading") {

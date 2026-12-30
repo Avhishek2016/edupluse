@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>EduShield — Check what you're sharing before AI sees it.</title>
+  <meta name="theme-color" content="#080C18" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/icon192.png" />
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous" defer></script>
   <script src="engine.js" defer></script>
@@ -12,110 +15,178 @@
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="container header-inner">
-      <div class="brand-block">
-        <a class="brand" href="#sandbox">
-          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 2 4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3Z" />
-            <path d="m9 12 2 2 4-4" />
-          </svg>
-          <span>EduShield</span>
-        </a>
-        <span class="tagline">Check what you're sharing before AI sees it.</span>
+  <!-- Full-Screen Apple Liquid Glass Landing Page -->
+  <div id="welcomeOverlay" class="welcome-overlay" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="welcome-shell">
+      <div class="welcome-hero">
+        <div class="welcome-copy">
+          <div class="welcome-eyebrow">
+            <span class="welcome-eyebrow-dot" aria-hidden="true"></span>
+            EduShield &middot; Classroom AI Privacy Guard
+          </div>
+          <h1 id="welcomeTitle" class="welcome-title">Your private space before AI.</h1>
+          <p class="welcome-lead">
+            Hide passwords, IDs, and personal details, blur photos, clean tracking links, and check public GitHub repos — all right inside your browser with zero uploads.
+          </p>
+          <div class="welcome-pills" aria-label="Privacy highlights">
+            <span class="welcome-pill">Zero-Server</span>
+            <span class="welcome-pill">DPDP Act Aligned</span>
+            <span class="welcome-pill">Offline Ready</span>
+          </div>
+          <div class="welcome-actions">
+            <button id="welcomeEnterBtn" type="button" class="btn btn-primary welcome-cta">Open EduShield</button>
+            <button id="welcomeTryBtn" type="button" class="btn btn-secondary">Try a live example</button>
+          </div>
+        </div>
+
+        <div class="welcome-visual" aria-hidden="true">
+          <div class="welcome-art-frame">
+            <img src="assets/hero-shield.jpg" alt="" class="welcome-art-img" />
+          </div>
+        </div>
       </div>
+
+      <div class="welcome-features" aria-label="Choose a tool">
+        <button type="button" class="welcome-feat" data-go-tab="sandbox">
+          <strong>Hide details</strong>
+          <span>Mask emails, phones, IDs, UPI &amp; API keys</span>
+        </button>
+        <button type="button" class="welcome-feat" data-go-tab="blur">
+          <strong>Blur ID</strong>
+          <span>Blur or cover photos locally in browser</span>
+        </button>
+        <button type="button" class="welcome-feat" data-go-tab="links">
+          <strong>Clean link</strong>
+          <span>Strip trackers &amp; encrypt notes</span>
+        </button>
+        <button type="button" class="welcome-feat" data-go-tab="github">
+          <strong>Check repo</strong>
+          <span>Scan public code for leaked secrets</span>
+        </button>
+      </div>
+
+      <div class="welcome-why-grid" aria-label="Why use EduShield">
+        <div class="welcome-why-card">
+          <span class="why-num">01</span>
+          <strong>AI tools store chats</strong>
+          <p>You get the same helpful answer with <code>[EMAIL_HIDDEN]</code> as with your real email — without the risk.</p>
+        </div>
+        <div class="welcome-why-card">
+          <span class="why-num">02</span>
+          <strong>Stop costly mistakes</strong>
+          <p>Catch passwords, API keys, UPI IDs, cards, and Aadhaar numbers before they leave your screen.</p>
+        </div>
+        <div class="welcome-why-card">
+          <span class="why-num">03</span>
+          <strong>Nothing ever uploads</strong>
+          <p>Unlike online tools that upload your files first, EduShield runs 100% inside your browser memory.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#sandbox" title="Back to welcome screen">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2 4 5v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V5l-8-3Z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+        <span>EduShield</span>
+      </a>
+
+      <nav class="tab-nav" aria-label="Tools">
+        <div class="tab-list" role="tablist" aria-label="Privacy tools">
+          <button
+            id="tab-sandbox"
+            type="button"
+            class="tab-btn is-active"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-sandbox"
+            data-tab="sandbox"
+            tabindex="0"
+          >Hide details</button>
+
+          <button
+            id="tab-blur"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-blur"
+            data-tab="blur"
+            tabindex="-1"
+          >Blur ID</button>
+
+          <button
+            id="tab-links"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-links"
+            data-tab="links"
+            tabindex="-1"
+          >Clean link</button>
+
+          <button
+            id="tab-github"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-github"
+            data-tab="github"
+            tabindex="-1"
+          >Check repo</button>
+
+          <button
+            id="tab-fixbot"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-fixbot"
+            data-tab="fixbot"
+            tabindex="-1"
+          >Fix-Bot</button>
+
+          <button
+            id="tab-analytics"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-analytics"
+            data-tab="analytics"
+            tabindex="-1"
+          >
+            My stats
+            <span id="analyticsTabDot" class="tab-dot" hidden aria-hidden="true"></span>
+          </button>
+
+          <button
+            id="tab-quiz"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-quiz"
+            data-tab="quiz"
+            tabindex="-1"
+          >Spot the leak</button>
+        </div>
+      </nav>
+
       <div class="header-right">
-        <span id="privacyNote" class="privacy-note">Nothing you type leaves this device.</span>
+        <span id="privacyNote" class="privacy-note visually-hidden">Nothing you type leaves this device.</span>
         <button id="themeToggleBtn" type="button" class="btn btn-secondary btn-sm theme-toggle" aria-label="Switch color theme">
           Light mode
         </button>
       </div>
     </div>
   </header>
-
-  <nav class="tab-nav" aria-label="Tools">
-    <div class="container tab-list" role="tablist" aria-label="Privacy tools">
-      <button
-        id="tab-sandbox"
-        type="button"
-        class="tab-btn is-active"
-        role="tab"
-        aria-selected="true"
-        aria-controls="panel-sandbox"
-        data-tab="sandbox"
-        tabindex="0"
-      >Hide details</button>
-
-      <button
-        id="tab-blur"
-        type="button"
-        class="tab-btn"
-        role="tab"
-        aria-selected="false"
-        aria-controls="panel-blur"
-        data-tab="blur"
-        tabindex="-1"
-      >Blur ID</button>
-
-      <button
-        id="tab-links"
-        type="button"
-        class="tab-btn"
-        role="tab"
-        aria-selected="false"
-        aria-controls="panel-links"
-        data-tab="links"
-        tabindex="-1"
-      >Clean link</button>
-
-      <button
-        id="tab-github"
-        type="button"
-        class="tab-btn"
-        role="tab"
-        aria-selected="false"
-        aria-controls="panel-github"
-        data-tab="github"
-        tabindex="-1"
-      >Check repo</button>
-
-      <button
-        id="tab-fixbot"
-        type="button"
-        class="tab-btn"
-        role="tab"
-        aria-selected="false"
-        aria-controls="panel-fixbot"
-        data-tab="fixbot"
-        tabindex="-1"
-      >Fix-Bot</button>
-
-      <button
-        id="tab-analytics"
-        type="button"
-        class="tab-btn"
-        role="tab"
-        aria-selected="false"
-        aria-controls="panel-analytics"
-        data-tab="analytics"
-        tabindex="-1"
-      >
-        My stats
-        <span id="analyticsTabDot" class="tab-dot" hidden aria-hidden="true"></span>
-      </button>
-
-      <button
-        id="tab-quiz"
-        type="button"
-        class="tab-btn"
-        role="tab"
-        aria-selected="false"
-        aria-controls="panel-quiz"
-        data-tab="quiz"
-        tabindex="-1"
-      >Spot the leak</button>
-    </div>
-  </nav>
 
   <main id="main-content" class="container" tabindex="-1">
     <!-- TAB 1: HIDE DETAILS (main tab) -->
