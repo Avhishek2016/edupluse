@@ -2866,6 +2866,11 @@
       }
     });
 
+    const activeBtn = document.getElementById("tab-" + target);
+    if (activeBtn) {
+      moveTabSlider(activeBtn);
+    }
+
     if (el.privacyNote) {
       el.privacyNote.textContent =
         target === "github"
@@ -2898,11 +2903,51 @@
     }
   }
 
+  function moveTabSlider(activeBtn) {
+    const list = document.querySelector(".tab-list");
+    if (!list || !activeBtn) return;
+    let slider = list.querySelector(".tab-slider");
+    if (!slider) {
+      slider = document.createElement("span");
+      slider.className = "tab-slider";
+      slider.setAttribute("aria-hidden", "true");
+      list.insertBefore(slider, list.firstChild);
+      list.classList.add("has-slider");
+    }
+    const offsetX = activeBtn.offsetLeft || 0;
+    const width = activeBtn.offsetWidth || 0;
+    if (width > 0) {
+      slider.style.width = width + "px";
+      slider.style.transform = "translateX(" + offsetX + "px)";
+    }
+  }
+
+  function initButtonRipples() {
+    document.addEventListener("pointerdown", (evt) => {
+      const target = evt.target && evt.target.closest ? evt.target.closest(".btn, .btn-quiet") : null;
+      if (!target || target.disabled) return;
+      const rect = target.getBoundingClientRect();
+      if (!rect || rect.width === 0) return;
+      const size = Math.max(rect.width, rect.height) * 2;
+      const ripple = document.createElement("span");
+      ripple.className = "btn-ripple";
+      ripple.style.width = size + "px";
+      ripple.style.height = size + "px";
+      ripple.style.left = (evt.clientX - rect.left - size / 2) + "px";
+      ripple.style.top = (evt.clientY - rect.top - size / 2) + "px";
+      target.appendChild(ripple);
+      window.setTimeout(() => {
+        if (ripple.parentNode) ripple.parentNode.removeChild(ripple);
+      }, 600);
+    });
+  }
+
   function initTabs() {
     tabEl.buttons.forEach((btn, idx) => {
       btn.addEventListener("click", () => {
         const key = btn.getAttribute("data-tab") || "sandbox";
         activateTab(key, { updateHash: true, focusTab: false });
+        moveTabSlider(btn);
       });
 
       btn.addEventListener("keydown", (event) => {
@@ -2936,6 +2981,12 @@
 
     const initialTab = getTabKeyFromHash(window.location.hash);
     activateTab(initialTab, { updateHash: false, focusTab: false });
+    const initialBtn = document.getElementById("tab-" + initialTab);
+    window.requestAnimationFrame(() => moveTabSlider(initialBtn));
+    window.addEventListener("resize", () => {
+      moveTabSlider(document.getElementById("tab-" + activeTabKey));
+    });
+    initButtonRipples();
   }
 
   function applyTheme(theme) {
